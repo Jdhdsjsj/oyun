@@ -73,6 +73,17 @@ jobs:
           $exe = Get-ChildItem -Path release -Filter *.exe -File | Sort-Object Length -Descending | Select-Object -First 1
           Test-App $exe.FullName 'tasinabilir-exe' 300
 
+          # Gerçek kullanıcı veri klasörü (%APPDATA%\SERVERCORE\saves): kayıt oraya yazılıyor mu,
+          # uygulama kapatılıp başka bir EXE ile yeniden açıldığında yerinde duruyor mu?
+          $env:SERVERCORE_SMOKE_REAL_DIR = '1'
+          $save = Join-Path $env:APPDATA 'SERVERCORE\saves\servercore.save.manual.json'
+          if (Test-Path $save) { throw "Deneme başlamadan önce kayıt dosyası var: $save" }
+          Test-App 'release\win-unpacked\SERVERCORE.exe' 'gercek-klasor-ilk-acilis' 180
+          if (-not (Test-Path $save)) { throw "Kayıt dosyası beklenen yerde yok: $save" }
+          "- Kayıt dosyası: $save ($((Get-Item $save).Length) bayt)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $env:SERVERCORE_SMOKE_EXPECT_SAVE = '1'
+          Test-App $exe.FullName 'gercek-klasor-yeniden-acilis' 300
+
       - name: EXE dosyasını yükle
         uses: actions/upload-artifact@v4
         with:

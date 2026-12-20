@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { CONFIG, OBJECTS, roomsFor, type ObjectTypeId } from './sim/config';
 import {
-  acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, hireStaff, setRackUplink, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
+  acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, hireStaff, setRackUplink, unlockRoom, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
   keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
   saveTemplate, setAllCoolers, setCompany, setIspPlan, setRackPower, setSettings, toggleObject, toggleServer,
 } from './sim/actions';
@@ -240,6 +240,7 @@ export function App(): ReactElement {
     declineMission() { run((s) => declineMission(s)); },
     setCompany(patch) { run((s) => setCompany(s, patch)); },
     hireStaff(role) { run((s) => hireStaff(s, role)); },
+    unlockRoom(roomId) { run((s) => unlockRoom(s, roomId)); },
     assignTechnician(rackId) { run((s) => assignTechnician(s, rackId)); },
     setRackUplink(rackId, switchId) { run((s) => setRackUplink(s, rackId, switchId)); },
     inspectServer(rackId, serverId) {
@@ -531,6 +532,7 @@ export function App(): ReactElement {
           onRealNames={(v) => actions.setSettings({ realNames: v })}
           onSound={(v) => { setSound(v); if (v) { ambience.current ??= new Ambience(); if (!ambience.current.start()) pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.'); } else { ambience.current?.stop(); } }}
           onOpen={(kind) => setModal(kind)}
+          getFrameMs={() => sceneRef.current?.debug().frameMs ?? null}
         />
       )}
       {modal === 'builder' && <BuilderModal state={state} rackId={selectedRackId} actions={actions} initial={builderInit} onClose={() => setModal(null)} />}

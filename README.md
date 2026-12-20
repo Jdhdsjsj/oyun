@@ -42,7 +42,8 @@ Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılı
 
 ### Öne çıkan sistemler
 
-- **Odalar:** Sunucu odası (raf, soğutucu, ağ anahtarı), enerji odası (güç ünitesi, UPS, jeneratör) ve operasyon odası (çalışan masaları). Kapılı cam bölmelerle ayrılır; duvarlar ısıyı da ayırır.
+- **Odalar:** Sunucu odası, enerji odası (güç ünitesi, UPS, jeneratör), operasyon odası (çalışan masaları) ve satın alınınca açılan **ikinci sunucu salonu**. Kapılı cam bölmelerle ayrılır; duvarlar ısıyı da ayırır.
+- **Altyapı ısısı:** Güç üniteleri, UPS, çalışan jeneratör ve dolu masalar bulundukları odayı ısıtır; 30 °C üstünde güç üniteleri daha az güç dağıtır. Her odaya soğutucu konabilir.
 - **Taşıma:** Seçili nesnede "Taşı" — nesne içindekilerle birlikte, ücretsiz olarak yeni yerine gider.
 - **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde açık kasa 3D görünür; boş bellek / disk / ekran kartı yuvasına tıklayınca parça takılır, dolu yuvaya tıklayınca sökülür. Takılı bir sunucunun kasası "Kasayı incele" ile açılır. Raf seçilince cam kapağı açılır.
 - **Şablonlar ve toplu kurulum:** kaydedilen şablonla "Rafı doldur".
@@ -81,12 +82,13 @@ tools/        Test koşucusu, tarayıcı içi uçtan uca test, denge aracı
 
 ## Otomatik deneme
 
-Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme (dosyanın kullanıcı veri klasörüne yazılması), yükleme ve pencerenin kapanması. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz.
+Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme, yükleme ve pencerenin kapanması. Ardından gerçek `%APPDATA%\SERVERCORE\saves` klasörüyle bir kez daha açar, kaydın oraya yazıldığını ve uygulama başka bir EXE ile yeniden açıldığında yerinde durduğunu doğrular. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve varsayılan olarak geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz (`SERVERCORE_SMOKE_REAL_DIR=1` yalnızca derleme makinesi içindir).
 
 ## Bilinen sınırlar
 
 - 3D montajda bellek, disk ve ekran kartı yuvalara tıklanarak takılır; kasa, anakart, işlemci, güç kaynağı ve ek soğutma listeden seçilir (3D görünüm seçimi anında gösterir).
-- Enerji ve operasyon odasındaki cihazlar ısı üretmez; ısı yalnızca sunucu odasında oluşur.
+- Operasyon odasının sıcaklığı çalışanları etkilemez; ısı haritasında görünür ama bir sonucu yoktur.
+- Akıcılık yalnızca ekran kartı olmayan derleme makinesinde ölçüldü; kendi bilgisayarındaki değeri Menü → Grafik kalitesi altında görürsün.
 - Ortam sesi isteğe bağlıdır ve varsayılan olarak kapalıdır.
 
 ## Donanım adları hakkında

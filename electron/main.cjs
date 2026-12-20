@@ -10,17 +10,18 @@ app.setName('SERVERCORE');
 
 // Deneme kipi (yalnızca SERVERCORE_SMOKE=1 iken): uygulama kendini açar, yeni oyun / kaydet / yükle / 3D sahne akışlarını
 // dener, sonucu SERVERCORE_SMOKE_OUT dosyasına yazar ve penceresini kapatır. Otomatik derleme bunu paketlenmiş EXE üzerinde çalıştırır.
-// Gerçek kayıtlara dokunmamak için geçici bir veri klasörü kullanır.
+// Gerçek kayıtlara dokunmamak için geçici bir veri klasörü kullanır. SERVERCORE_SMOKE_REAL_DIR=1 verilirse gerçek kullanıcı veri
+// klasöründe çalışır ve elle kayıt yuvasının üzerine yazar; bu yalnızca derleme makinesinde kullanılır.
 const SMOKE = process.env.SERVERCORE_SMOKE === '1';
 if (SMOKE) {
-  app.setPath('userData', path.join(os.tmpdir(), `servercore-smoke-${process.pid}`));
+  if (process.env.SERVERCORE_SMOKE_REAL_DIR !== '1') app.setPath('userData', path.join(os.tmpdir(), `servercore-smoke-${process.pid}`));
   app.commandLine.appendSwitch('ignore-gpu-blocklist');
   app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 }
 let smokeResult = null;
 
 /** Oyun penceresinin içinde çalışır; her adımın sonucunu döndürür. */
-async function smokeScript() {
+async function smokeScript(opts) {
   const steps = [];
   const step = (name, ok, detail) => { steps.push({ name, ok: !!ok, detail: String(detail ?? '') }); };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,6 +37,7 @@ async function smokeScript() {
     const store = sc.store;
     const bridge = window.servercoreDesktop;
     step('masaüstü kayıt köprüsü', !!bridge && typeof bridge.dir === 'string' && bridge.dir.length > 0, bridge ? bridge.dir : 'yok');
+    if (opts && opts.expectSave) step('önceki oturumun kaydı yerinde (yeniden açılışta korunuyor)', !!(bridge && bridge.read('servercore.save.manual')), '');
     const canvas = document.querySelector('canvas');
     const gl = canvas ? canvas.getContext('webgl2') : null;
     let frames = 0;
@@ -126,7 +128,7 @@ function createWindow() {
       let steps;
       try {
         steps = await Promise.race([
-          win.webContents.executeJavaScript(`(${smokeScript.toString()})()`, true),
+          win.webContents.executeJavaScript(`(${smokeScript.toString()})(${JSON.stringify({ expectSave: process.env.SERVERCORE_SMOKE_EXPECT_SAVE === '1' })})`, true),
           new Promise((resolve) => setTimeout(() => resolve([{ name: 'zaman aşımı', ok: false, detail: '120 sn içinde bitmedi' }]), 120000)),
         ]);
       } catch (err) {

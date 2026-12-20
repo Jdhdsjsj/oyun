@@ -8,7 +8,7 @@ import {
   acceptMission, acceptOffer, callTechnician, freeSlots, installTemplate, placeObject, setIspPlan, templateSpec,
 } from '../src/sim/actions';
 import { RESOURCE_KEYS } from '../src/sim/capacity';
-import { computeSnapshot, createNewGame, stepTick, type Snapshot } from '../src/sim/engine';
+import { computeSnapshot, createNewGame, stepTick, type Snapshot, lockedRooms } from '../src/sim/engine';
 import { canPlace, objectFootprint } from '../src/sim/grid';
 import type { ActionResult, GameEvent, GameState, PlacedObject, Resources } from '../src/sim/types';
 
@@ -50,7 +50,7 @@ export function findSpot(state: GameState, type: ObjectTypeId, nearX: number, ne
   let bestDist = Infinity;
   for (let z = 0; z < CONFIG.grid.d; z++) {
     for (let x = 0; x < CONFIG.grid.w; x++) {
-      if (!canPlace(state.objects, type, x, z, 0).ok) continue;
+      if (!canPlace(state.objects, type, x, z, 0, CONFIG.grid, null, lockedRooms(state)).ok) continue;
       const d = Math.hypot(x - nearX, z - nearZ);
       if (d < bestDist) {
         bestDist = d;

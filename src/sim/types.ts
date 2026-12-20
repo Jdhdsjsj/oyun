@@ -300,6 +300,8 @@ export interface GameState {
   settings: Settings;
   /** İşe alınmış çalışanların rolleri. */
   staff: StaffRole[];
+  /** Satın alınarak açılmış odaların kimlikleri. */
+  unlocked: string[];
   /** Bakım teknisyeninin önleyici bakım için atandığı raf. */
   techRackId: number | null;
 }

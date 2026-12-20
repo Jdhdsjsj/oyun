@@ -191,8 +191,29 @@ try {
   await clickCell(page, 4, 4);
   check('Raf eski yerine geri taşındı', (await G(page, (id) => { const r = window.__servercore.store.state.objects.find((o) => o.id === id); return r.x === 4 && r.z === 4; }, rackBefore.id)));
   await page.keyboard.press('Escape');
-  const doors = await G(page, () => { const sc = window.__servercore.scene(); return { wallA: sc.walkable(3, 0), wallB: sc.walkable(3, -4.6), energyDoor: sc.walkable(3, -2), opsDoor: sc.walkable(3, 3), innerWall: sc.walkable(3.6, 1), innerDoor: sc.walkable(5, 1), serverSide: sc.walkable(2.4, 0), energySide: sc.walkable(3.6, -2) }; });
-  check('Duvarlardan geçilmez; sunucu–enerji, sunucu–operasyon ve enerji–operasyon kapılarından geçilir', doors.wallA === false && doors.wallB === false && doors.innerWall === false && doors.energyDoor === true && doors.opsDoor === true && doors.innerDoor === true && doors.serverSide === true && doors.energySide === true, JSON.stringify(doors));
+  const doors = await G(page, () => { const sc = window.__servercore.scene(); return { wallA: sc.walkable(-2, 0), wallB: sc.walkable(-2, -4.6), energyDoor: sc.walkable(-2, -2), opsDoor: sc.walkable(-2, 3), innerWall: sc.walkable(-1.4, 1), innerDoor: sc.walkable(0, 1), serverSide: sc.walkable(-2.6, 0), energySide: sc.walkable(-1.4, -2), hallWall: sc.walkable(2, 0), hallDoor: sc.walkable(2, -2), hallDoor2: sc.walkable(2, 3) }; });
+  check('Duvarlardan geçilmez; odalar arasındaki beş kapıdan geçilir', doors.wallA === false && doors.wallB === false && doors.innerWall === false && doors.hallWall === false && doors.energyDoor === true && doors.opsDoor === true && doors.innerDoor === true && doors.hallDoor === true && doors.hallDoor2 === true && doors.serverSide === true && doors.energySide === true, JSON.stringify(doors));
+  // İkinci sunucu salonu: kilitli başlar, satın alınınca kullanılır.
+  n0 = (await st(page)).objects;
+  await page.evaluate(() => window.__servercore.scene().setCamera({ x: 6, y: 13, z: 14 }, { x: 5, y: 0, z: 0.5 }));
+  await page.waitForTimeout(300);
+  await place(page, 'rack_s', 16, 3);
+  check('Kilitli ikinci salona nesne konamaz; nasıl açılacağı söylenir', (await st(page)).objects === n0 && /İkinci sunucu salonu henüz açılmadı/.test(await toasts(page)), await toasts(page));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('t');
+  await page.waitForSelector('[data-unlock="sunucu2"]');
+  const mUnlock = (await st(page)).money;
+  await page.click('[data-unlock="sunucu2"]');
+  check('İkinci salon satın alındı', (await G(page, () => window.__servercore.store.state.unlocked.join())) === 'sunucu2' && Math.abs(mUnlock - (await st(page)).money - 18000) < 1e-6 && !(await has(page, '[data-unlock="sunucu2"]')));
+  await closeModal(page);
+  await place(page, 'rack_s', 16, 3);
+  const hallRack = await G(page, () => { const s = window.__servercore.store.getSnapshot(); const r = s.state.objects.at(-1); return { type: r.type, x: r.x, connected: s.snap.racks[r.id]?.connected }; });
+  check('Açılan salona raf yerleşir ve ağa bağlanır', hallRack.type === 'rack_s' && hallRack.x === 16 && hallRack.connected === true && /İkinci sunucu salonu/.test(await txt(page, '.detail .panel-sub')), JSON.stringify(hallRack));
+  await shot(page, 'v2-13-ikinci-salon');
+  await page.click('.detail [data-remove]');
+  await page.click('.modal .btn-danger');
+  await page.evaluate(() => window.__servercore.scene().resetCamera());
+  await page.waitForTimeout(300);
   await place(page, 'desk', 3, 8);
   check('Çalışma masası sunucu odasına konamaz', /Yeri: Operasyon odası/.test(await toasts(page)), await toasts(page));
   await page.keyboard.press('Escape');
@@ -370,7 +391,7 @@ try {
   const camBefore = await G(page, () => { const c = window.__servercore.scene().camera.position; return [c.x, c.y, c.z]; });
   await page.click('[data-toggle="walk"]');
   let w = await G(page, () => ({ ...window.__servercore.scene().walkInfo(), y: window.__servercore.scene().camera.position.y, fov: window.__servercore.scene().camera.fov }));
-  check('Yürüyüş kamerası: göz hizası, oda içinde', w.on && Math.abs(w.y - 1.62) < 0.01 && Math.abs(w.x) < 7 && Math.abs(w.z) < 5, JSON.stringify(w));
+  check('Yürüyüş kamerası: göz hizası, oda içinde', w.on && Math.abs(w.y - 1.62) < 0.01 && Math.abs(w.x) < 12 && Math.abs(w.z) < 5, JSON.stringify(w));
   await page.waitForTimeout(400);
   await shot(page, 'v2-04-yuruyus');
   await page.focus('canvas');
@@ -387,7 +408,7 @@ try {
     sc.walkStep(['d'], 12); const d = sc.walkInfo();
     return [a, b, c, d].map((p) => [p.x, p.z]);
   });
-  check('Duvarlardan geçilemez (oda sınırı)', walls.every(([x, z]) => Math.abs(x) <= 7 && Math.abs(z) <= 5), JSON.stringify(walls));
+  check('Duvarlardan geçilemez (oda sınırı)', walls.every(([x, z]) => Math.abs(x) <= 12 && Math.abs(z) <= 5), JSON.stringify(walls));
   const inside = await G(page, () => {
     const sc = window.__servercore.scene();
     const st = window.__servercore.store.state;
@@ -402,7 +423,7 @@ try {
         const horizontal = o.rot % 2 === 0;
         const def = { rack_s: [1, 1], rack_l: [1, 2], cool_s: [1, 1], cool_l: [2, 1], sw_s: [1, 1], sw_l: [1, 1], ups: [1, 1], gen: [2, 1], pdu_s: [1, 1], pdu_l: [1, 1], desk: [1, 1] }[o.type];
         const wd = horizontal ? def : [def[1], def[0]];
-        const minX = o.x - 7, minZ = o.z - 5;
+        const minX = o.x - 12, minZ = o.z - 5;
         if (p.x > minX + 0.05 && p.x < minX + wd[0] - 0.05 && p.z > minZ + 0.05 && p.z < minZ + wd[1] - 0.05) bad++;
       }
     }
@@ -471,6 +492,10 @@ try {
   await page.waitForTimeout(300);
   const amb = await G(page, () => { const a = window.__servercore.ambience(); return a ? { active: a.active, levels: a.levels } : null; });
   check('Ortam sesi açılır: ses bağlamı kurulur, seviyeler hesaplanır', !!amb && amb.active && amb.levels.hum > 0 && amb.levels.gen === 0, JSON.stringify(amb));
+  await page.waitForTimeout(2500);
+  const sig = await G(page, () => window.__servercore.ambience().measure());
+  check('Ortam sesi gerçekten sinyal üretir (hoparlöre giden düzey ölçüldü, kırpılma yok)', sig.state === 'running' && sig.rms > 0.002 && sig.peak < 0.9, JSON.stringify(sig));
+  check('Menüde akıcılık (kare/sn) göstergesi var', /kare\/sn/.test(await txt(page, '[data-fps]')) || /ölçülüyor/.test(await txt(page, '[data-fps]')), await txt(page, '[data-fps]'));
   await page.click('[data-pref="sound"]');
 
   // ============================================================ H) Kaydet → yeni oyun (serbest) → yükle

@@ -3,7 +3,7 @@
  * Buradaki her şey saf fonksiyondur: aynı durum → aynı sonuç. Çizim ve arayüz bu dosyayı bilmez.
  */
 import { findIsp } from './catalog';
-import { CONFIG, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS } from './config';
+import { CONFIG, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
 import {
   contractService, demandOf, effectiveCapacity, installedCapacity, isRack, isRunning, nominalCapacity, serviceInfo,
   usedSlots, utilization, RESOURCE_LABEL, type ResourceKey, type ResourceRatios, addResources, previewService } from './capacity';
@@ -79,9 +79,28 @@ export interface Snapshot {
   dailyFacility: number;
   dailyInternet: number;
   dailyWages: number;
+  /** Güç üniteleri, UPS, jeneratör ve masaların ürettiği ısı (kW). */
+  infraHeatKw: number;
   dailyNet: number;
   heatSources: HeatSource[];
   coolSources: CoolSource[];
+}
+
+/** Henüz satın alınmamış (kilitli) odaların kimlikleri. */
+export function lockedRooms(state: Pick<GameState, 'unlocked'>): string[] {
+  const open = Array.isArray(state.unlocked) ? state.unlocked : [];
+  return ROOMS.filter((r) => r.price !== undefined && !open.includes(r.id)).map((r) => r.id);
+}
+
+/** Eski (dar) ızgaradan gelen sıcaklık haritasını yeni ızgaraya taşır; tanınmayan boyutta ortam sıcaklığıyla başlar. */
+export function remapTemps(old: unknown): number[] {
+  const { w, d } = CONFIG.grid;
+  const out = new Array<number>(w * d).fill(CONFIG.thermal.ambient);
+  const ow = CONFIG.legacyGridW;
+  if (Array.isArray(old) && old.length === ow * d) {
+    for (let z = 0; z < d; z++) for (let x = 0; x < ow; x++) out[z * w + x] = safe(old[z * ow + x], CONFIG.thermal.ambient);
+  }
+  return out;
 }
 
 export function staffOf(state: Pick<GameState, 'staff'>): StaffRole[] {
@@ -218,6 +237,7 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     net: { plan: null, legacyUplink: false },
     settings: { hintLevel: 0, autoTechnician: false, realNames: true },
     staff: [],
+    unlocked: [],
     techRackId: null,
   };
 }
@@ -240,7 +260,9 @@ export function computeSnapshot(state: GameState): Snapshot {
   const nominal = nominalCapacity(objects, connected);
   const installed = installedCapacity(objects);
   const load = utilization(demand, nominal);
-  const power = powerSummary(objects, load, state.power, state.minute);
+  // Güç üniteleri bulundukları karenin sıcaklığına göre kısılır (30 °C üstünde).
+  const derate = (o: PlacedObject): number => tempPerformance(footprintTemperature(state.temps, objectFootprint(o)));
+  const power = powerSummary(objects, load, state.power, state.minute, derate);
   const rackTemp = (o: PlacedObject): number => footprintTemperature(state.temps, objectFootprint(o));
   const effective = effectiveCapacity(objects, rackTemp, power.factor, connected, net.capacityMbps);
   const service = serviceInfo(demand, effective);
@@ -303,6 +325,26 @@ export function computeSnapshot(state: GameState): Snapshot {
     }
   }
 
+  // Altyapı ısısı: güç üniteleri, UPS, jeneratör ve dolu masalar bulundukları odayı ısıtır.
+  const IH = CONFIG.infraHeat;
+  const pduTotal = objects.reduce((sum, o) => sum + safe(objectDef(o.type)?.capacityKw), 0);
+  const upsCount = objects.filter((o) => o.type === 'ups').length;
+  const genTotal = objects.reduce((sum, o) => sum + (objectDef(o.type)?.kind === 'generator' ? safe(objectDef(o.type)?.backupKw) : 0), 0);
+  let desksLeft = staffOf(state).length;
+  let infraHeatKw = 0;
+  for (const obj of objects) {
+    const def = objectDef(obj.type);
+    if (!def) continue;
+    let kw = 0;
+    if (def.kind === 'pdu' && pduTotal > 0) kw = IH.pduLoss * power.gridKw * (safe(def.capacityKw) / pduTotal);
+    else if (def.kind === 'ups') kw = IH.upsStandbyKw + (upsCount > 0 ? (IH.upsLoss * power.upsKw) / upsCount : 0);
+    else if (def.kind === 'generator' && genTotal > 0) kw = IH.generatorLoss * power.generatorKw * (safe(def.backupKw) / genTotal);
+    else if (def.kind === 'desk' && desksLeft > 0) { kw = IH.deskKw; desksLeft--; }
+    if (kw > 0) {
+      infraHeatKw += kw;
+      heatSources.push({ fp: objectFootprint(obj), kw });
+    }
+  }
   const roomTemp = roomTemperature(heatKw, coolingKw);
   const perContract: Record<number, number> = {};
   let incomeFull = 0;
@@ -352,6 +394,7 @@ export function computeSnapshot(state: GameState): Snapshot {
     dailyFacility,
     dailyInternet,
     dailyWages,
+    infraHeatKw,
     dailyNet: dailyIncome - dailyElectricity - maintenance - dailyFacility - dailyInternet - dailyWages,
     heatSources, coolSources,
   };
@@ -390,8 +433,9 @@ export function sanitizeState(state: GameState): void {
   state.minute = Math.max(0, Math.round(safe(state.minute)));
   const cells = CONFIG.grid.w * CONFIG.grid.d;
   if (!Array.isArray(state.temps) || state.temps.length !== cells) {
-    state.temps = new Array<number>(cells).fill(CONFIG.thermal.ambient);
+    state.temps = remapTemps(state.temps);
   }
+  if (!Array.isArray(state.unlocked)) state.unlocked = [];
   for (let i = 0; i < cells; i++) {
     state.temps[i] = clamp(safe(state.temps[i], CONFIG.thermal.ambient), CONFIG.thermal.minTemp, CONFIG.thermal.maxTemp);
   }

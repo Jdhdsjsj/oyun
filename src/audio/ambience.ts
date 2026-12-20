@@ -15,6 +15,7 @@ export class Ambience {
   private hum: GainNode | null = null;
   private air: GainNode | null = null;
   private gen: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
   /** Test ve hata ayıklama için: son hedef seviyeler. */
   levels = { hum: 0, air: 0, gen: 0 };
 
@@ -32,6 +33,10 @@ export class Ambience {
       const master = ctx.createGain();
       master.gain.value = 0.5;
       master.connect(ctx.destination);
+      // Çıkışın gerçekten ses taşıdığını ölçebilmek için (test ve tanılama).
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      master.connect(this.analyser);
       const tone = (freq: number, type: OscillatorType, gain: GainNode): void => {
         const osc = ctx.createOscillator();
         osc.type = type;
@@ -93,10 +98,23 @@ export class Ambience {
     this.gen?.gain.setTargetAtTime(this.levels.gen, t, 0.9);
   }
 
+  /** Hoparlöre giden sinyalin o anki düzeyi: 0 = sessiz, 1 = tam ölçek. */
+  measure(): { rms: number; peak: number; state: string } {
+    const a = this.analyser;
+    if (!a || !this.ctx) return { rms: 0, peak: 0, state: 'kapalı' };
+    const data = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(data);
+    let sum = 0;
+    let peak = 0;
+    for (const v of data) { sum += v * v; peak = Math.max(peak, Math.abs(v)); }
+    return { rms: Math.sqrt(sum / data.length), peak, state: this.ctx.state };
+  }
+
   stop(): void {
     const ctx = this.ctx;
     this.ctx = null;
     this.hum = this.air = this.gen = null;
+    this.analyser = null;
     if (ctx) void ctx.close().catch(() => undefined);
   }
 }

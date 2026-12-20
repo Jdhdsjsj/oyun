@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CONFIG, OBJECTS, objectDef, type ObjectTypeId, ROOMS, WALLS } from '../sim/config';
 import { isRunning } from '../sim/capacity';
 import type { Snapshot } from '../sim/engine';
+import { lockedRooms } from '../sim/engine';
 import { canPlace, footprintOf, objectAt, objectFootprint } from '../sim/grid';
 import { heatColor } from '../sim/thermal';
 import type { GameState, PlacedObject, Rot, ServerUnit } from '../sim/types';
@@ -165,6 +166,7 @@ export class SceneView {
   private readonly netLines: THREE.LineSegments;
   private netSignature = '';
   private readonly doorMesh: THREE.InstancedMesh;
+  private readonly lockOverlays = new Map<string, THREE.Mesh>();
   private doors: { objId: number; base: THREE.Matrix4; w: number; h: number; d: number; angle: number }[] = [];
   private lightLevel = 1;
   private emergency = 0;
@@ -234,7 +236,7 @@ export class SceneView {
     this.controls.panSpeed = 0.9;
     this.controls.screenSpacePanning = false;
     this.controls.minDistance = 4.5;
-    this.controls.maxDistance = 40;
+    this.controls.maxDistance = 64;
     this.controls.minPolarAngle = 0.12;
     this.controls.maxPolarAngle = 1.44;
     const onControlsChange = (): void => {
@@ -628,6 +630,8 @@ export class SceneView {
   setState(state: GameState, snap: Snapshot): void {
     this.state = state;
     this.snap = snap;
+    const locked = lockedRooms(state);
+    for (const [id, veil] of this.lockOverlays) veil.visible = locked.includes(id);
     const sig = state.objects
       .map((o) => `${o.id},${o.type},${o.x},${o.z},${o.rot},${o.enabled ? 1 : 0},${o.servers.map((s) => `${s.id}:${s.spec.slots}${s.spec.gpu > 0 ? 'g' : ''}${s.spec.cpu}${s.enabled ? 1 : 0}${isRunning(s) ? 1 : 0}`).join('.')}`)
       .join(';');
@@ -670,8 +674,9 @@ export class SceneView {
     // Dar ekranlarda odanın tamamı görünsün diye kamera biraz geri çekilir.
     const aspect = this.camera.aspect || 1.6;
     const dist = THREE.MathUtils.clamp(16 * Math.max(1, 1.5 / aspect), 14, 38);
-    this.controls.target.set(0.2, 0.2, 0.9);
-    const dir = new THREE.Vector3(W * 0.36, 8.2, D * 0.98).normalize();
+    // Açılışta ilk sunucu odası ile enerji / operasyon şeridi görünür; ikinci salon için kamera sağa kaydırılır.
+    this.controls.target.set(-W / 2 + 7.2, 0.2, 0.9);
+    const dir = new THREE.Vector3(5.04, 8.2, D * 0.98).normalize();
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist);
     this.camera.lookAt(this.controls.target);
     this.controls.update();
@@ -883,6 +888,15 @@ export class SceneView {
       add(lineMat, [w - inset * 2, 0.006, t], [cx, y, cz + d / 2 - inset]);
       add(lineMat, [t, 0.006, d - inset * 2], [cx - w / 2 + inset, y, cz]);
       add(lineMat, [t, 0.006, d - inset * 2], [cx + w / 2 - inset, y, cz]);
+      // Kilitli oda: satın alınana kadar zemini karartan örtü
+      if (room.price !== undefined) {
+        const veil = new THREE.Mesh(keep(new THREE.PlaneGeometry(w - 0.3, d - 0.3)), keep(new THREE.MeshBasicMaterial({ color: 0x04070d, transparent: true, opacity: 0.66, depthWrite: false })));
+        veil.rotation.x = -Math.PI / 2;
+        veil.position.set(cx, 0.03, cz);
+        veil.renderOrder = 2;
+        group.add(veil);
+        this.lockOverlays.set(room.id, veil);
+      }
       // Arka duvarda oda tabelası
       const canvas = document.createElement('canvas');
       canvas.width = 512;
@@ -1209,7 +1223,7 @@ export class SceneView {
       const fp = footprintOf(type, cell.x, cell.z, rot);
       const def = objectDef(type);
       if (fp && def) {
-        const valid = canPlace(state.objects, type, cell.x, cell.z, rot, CONFIG.grid, this.placement.moveId).ok;
+        const valid = canPlace(state.objects, type, cell.x, cell.z, rot, CONFIG.grid, this.placement.moveId, lockedRooms(state)).ok;
         const color = valid ? COLORS.green : COLORS.red;
         for (const m of this.ghostMaterials) m.color.set(color);
         const c = footprintCenter(fp);

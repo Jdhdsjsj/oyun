@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { OBJECTS, type ObjectDef, type ObjectTypeId, roomsFor } from '../sim/config';
+import { OBJECTS, type ObjectDef, type ObjectTypeId, roomsFor, ROOMS } from '../sim/config';
 import { ServerPicker } from './Servers';
 import { objectDisplayName } from '../sim/catalog';
 import { money, num } from '../sim/format';
@@ -76,7 +76,7 @@ export function BuildPanel({ state, placement, selectedRackId, grid, heat, walki
                     <span className="buy-name">{objectDisplayName(type, def.name, state.settings.realNames)}</span>
                     <span className="buy-facts">{objectFacts(def)}</span>
                     <span className="buy-meta">
-                      {def.w}×{def.d} kare{def.kind !== 'decor' ? ` · ${roomsFor(def.kind).map((r) => r.name).join(', ')}` : ''}
+                      {def.w}×{def.d} kare{def.kind !== 'decor' ? ` · ${roomsFor(def.kind).length >= ROOMS.length ? 'her oda' : roomsFor(def.kind).map((r) => r.name).join(', ')}` : ''}
                       {!affordable && <span className="buy-missing"> · {money(missing)} eksik</span>}
                     </span>
                   </span>

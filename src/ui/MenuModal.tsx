@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { clock, money } from '../sim/format';
 import { dayOf, minuteOfDay } from '../sim/engine';
@@ -66,6 +67,8 @@ interface Props {
   onRealNames: (v: boolean) => void;
   onSound: (v: boolean) => void;
   onOpen: (kind: 'company' | 'facility' | 'faults' | 'network') => void;
+  /** Sahnenin son ölçülen ortalama kare süresi (ms). */
+  getFrameMs: () => number | null;
   onShowTutorial: () => void;
   onQuality: (q: Quality) => void;
   onClose: () => void;
@@ -77,7 +80,23 @@ const QUALITY: { id: Quality; label: string; hint: string }[] = [
   { id: 'low', label: 'Düşük', hint: 'Düşük çözünürlük, gölge yok. Eski bilgisayarlar için.' },
 ];
 
-export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, onShowTutorial, onQuality, onClose }: Props): ReactElement {
+/** Sahnenin şu anki akıcılığı: her saniye yenilenir. */
+function FrameRate({ getFrameMs }: { getFrameMs: () => number | null }): ReactElement {
+  const [ms, setMs] = useState<number | null>(() => getFrameMs());
+  useEffect(() => {
+    const t = window.setInterval(() => setMs(getFrameMs()), 1000);
+    return () => window.clearInterval(t);
+  }, [getFrameMs]);
+  const fps = ms && ms > 0 ? 1000 / ms : null;
+  return (
+    <p className="note" data-fps={fps ? Math.round(fps) : ''}>
+      Şu anki akıcılık: {fps ? `${Math.round(fps)} kare/sn (kare başına ${ms?.toFixed(1).replace('.', ',')} ms)` : 'ölçülüyor…'}
+      {fps && fps < 30 ? ' — düşükse "Düşük" kaliteyi dene.' : ''}
+    </p>
+  );
+}
+
+export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -122,6 +141,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, o
           ))}
         </div>
         <p className="note">{QUALITY.find((q) => q.id === quality)?.hint}</p>
+        <FrameRate getFrameMs={getFrameMs} />
       </section>
 
       <section aria-label="Klavye kısayolları">

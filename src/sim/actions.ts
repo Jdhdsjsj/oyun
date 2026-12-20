@@ -6,10 +6,10 @@ import { networkSummary } from './network';
  */
 import { evaluateBuild, specFromTemplate } from './build';
 import { findIsp, findPrebuilt, type BuildParts } from './catalog';
-import { CONFIG, objectDef, STAFF, type StaffRole } from './config';
+import { CONFIG, objectDef, STAFF, type StaffRole, ROOMS } from './config';
 import { isRack, usedSlots } from './capacity';
 import { activate, fillOffers } from './contracts';
-import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes } from './engine';
+import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes, lockedRooms } from './engine';
 import { PART_LABEL, replaceCost } from './faults';
 import { canPlace, describePlacementFailure } from './grid';
 import { startMission } from './missions';
@@ -73,7 +73,7 @@ export function placeObject(prev: GameState, type: string, x: number, z: number,
   if (stop) return fail(stop);
   const def = objectDef(type);
   if (!def) return fail('Bilinmeyen nesne türü.');
-  const check = canPlace(prev.objects, type, x, z, rot);
+  const check = canPlace(prev.objects, type, x, z, rot, CONFIG.grid, null, lockedRooms(prev));
   if (!check.ok) return fail(describePlacementFailure(check));
   if (!affordable(prev, def.price)) return fail(notEnoughMoney(def.price, prev.money));
   const state = cloneState(prev);
@@ -94,7 +94,7 @@ export function moveObject(prev: GameState, id: number, x: number, z: number, ro
   const current = prev.objects.find((o) => o.id === id);
   if (!current) return fail('Taşınacak nesne bulunamadı.');
   if (current.x === x && current.z === z && current.rot === rot) return fail('Nesne zaten burada.');
-  const check = canPlace(prev.objects, current.type, x, z, rot, CONFIG.grid, id);
+  const check = canPlace(prev.objects, current.type, x, z, rot, CONFIG.grid, id, lockedRooms(prev));
   if (!check.ok) return fail(describePlacementFailure(check));
   const before = objectLabel(current);
   const state = cloneState(prev);
@@ -588,4 +588,21 @@ export function setRackUplink(prev: GameState, rackId: number, switchId: number 
     return fail(`${objectLabel(sw)} üzerinde boş giriş yok. Önce başka bir rafı bu anahtardan ayır ya da daha büyük bir anahtar koy.`);
   }
   return done(state, `${objectLabel(rack)} kablosu ${objectLabel(sw)} anahtarına takıldı.`);
+}
+
+/** Kilitli bir odayı (örneğin ikinci sunucu salonunu) satın alarak açar. */
+export function unlockRoom(prev: GameState, roomId: string): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const room = ROOMS.find((r) => r.id === roomId);
+  if (!room || room.price === undefined) return fail('Bu oda satın alınamaz.');
+  if (!lockedRooms(prev).includes(roomId)) return fail(`${room.name} zaten açık.`);
+  if (!affordable(prev, room.price)) return fail(notEnoughMoney(room.price, prev.money));
+  const state = cloneState(prev);
+  state.unlocked = [...state.unlocked, roomId];
+  state.money -= room.price;
+  state.ledger.purchases += room.price;
+  const text = `${room.name} açıldı (−${tl(room.price)}). ${room.hint}`;
+  pushLog(state, 'success', text);
+  return done(state, text);
 }

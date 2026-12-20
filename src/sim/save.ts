@@ -11,8 +11,8 @@
 import { evaluateBuild, LEGACY_SPECS } from './build';
 import { findIsp, type BuildParts } from './catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS } from './company';
-import { CONFIG, objectDef, STAFF_ROLES } from './config';
-import { dayOf, emptyLedger, sanitizeState, scheduleOutage } from './engine';
+import { CONFIG, objectDef, STAFF_ROLES, ROOMS } from './config';
+import { dayOf, emptyLedger, sanitizeState, scheduleOutage, remapTemps } from './engine';
 import { PART_KINDS } from './faults';
 import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
 import { clamp, safe } from './num';
@@ -116,6 +116,7 @@ function migrateV1(raw: unknown): unknown {
   s.settings = { hintLevel: 0, autoTechnician: false, realNames: true };
   s.staff = [];
   s.techRackId = null;
+  s.unlocked = [];
   if (isObj(s.flags)) {
     s.flags.netAlert = false;
     s.flags.firstServerDone = anyServer;
@@ -446,10 +447,11 @@ function readState(raw: unknown): GameState {
   if (missionOffer) maxId = Math.max(maxId, missionOffer.id);
   if (mission) maxId = Math.max(maxId, mission.id);
   const cells = CONFIG.grid.w * CONFIG.grid.d;
+  // İkinci salon eklenmeden önceki kayıtların sıcaklık haritası yeni ızgaraya taşınır.
   const temps =
     Array.isArray(raw.temps) && raw.temps.length === cells
       ? raw.temps.map((t) => safe(t, CONFIG.thermal.ambient))
-      : new Array<number>(cells).fill(CONFIG.thermal.ambient);
+      : remapTemps(raw.temps);
   const company = isObj(raw.company) ? raw.company : {};
   const power = isObj(raw.power) ? raw.power : {};
   const net = isObj(raw.net) ? raw.net : {};
@@ -507,6 +509,7 @@ function readState(raw: unknown): GameState {
     // Eski kayıtlarda çalışan listesi yoktur: boş ekip olarak açılır.
     staff: Array.isArray(raw.staff) ? STAFF_ROLES.filter((role) => (raw.staff as unknown[]).includes(role)) : [],
     techRackId: null,
+    unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));
   // Silinmiş nesnelere işaret eden atamalar temizlenir.

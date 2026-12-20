@@ -91,7 +91,11 @@ export const CONFIG = {
   /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
   saveVersion: 2,
 
-  grid: { w: 14, d: 10 },
+  grid: { w: 24, d: 10 },
+  /** İkinci salon eklenmeden önceki ızgara genişliği; eski kayıtların sıcaklık haritası buna göre taşınır. */
+  legacyGridW: 14,
+  /** Altyapı cihazlarının ürettiği ısı: taşıdıkları gücün küçük bir payı kayıp olarak odaya yayılır. */
+  infraHeat: { pduLoss: 0.06, upsStandbyKw: 0.25, upsLoss: 0.08, generatorLoss: 0.1, deskKw: 0.15 },
 
   time: {
     /** Bir simülasyon adımı kaç oyun dakikası. */
@@ -267,6 +271,8 @@ export interface RoomDef {
   hint: string;
   /** Zemin ve tabela rengi (0xRRGGBB). */
   color: number;
+  /** Doluysa oda kilitli başlar ve bu bedelle açılır. */
+  price?: number;
 }
 
 export const ROOMS: readonly RoomDef[] = [
@@ -275,12 +281,16 @@ export const ROOMS: readonly RoomDef[] = [
     hint: 'Raflar, soğutucular ve ağ anahtarları buraya kurulur.', color: 0x3fe0d0,
   },
   {
-    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'decor'],
-    hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur.', color: 0xffb547,
+    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor'],
+    hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur. Cihazlar ısı üretir; gerekirse soğutucu koy.', color: 0xffb547,
   },
   {
-    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'decor'],
+    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'cooler', 'decor'],
     hint: 'Çalışanların masaları buraya konur; her çalışana bir masa gerekir.', color: 0x5aaaff,
+  },
+  {
+    id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 14, x1: 23, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor'],
+    hint: 'Satın alınınca açılan ikinci salon. Kendi soğutmasını ister; güç ve ağ ortaktır.', color: 0x5be38c, price: 18000,
   },
 ];
 
@@ -292,6 +302,7 @@ export interface WallDef { axis: 'x' | 'z'; at: number; from: number; to: number
 export const WALLS: readonly WallDef[] = [
   { axis: 'x', at: 10, from: 0, to: 10, doors: [[2.1, 3.9], [7.1, 8.9]] },
   { axis: 'z', at: 6, from: 10, to: 14, doors: [[11.1, 12.9]] },
+  { axis: 'x', at: 14, from: 0, to: 10, doors: [[2.1, 3.9], [7.1, 8.9]] },
 ];
 
 /** Her karenin oda numarası (ROOMS sırası; oda dışı −1). Isı hesabında duvarlar bu haritayla ayrılır. */

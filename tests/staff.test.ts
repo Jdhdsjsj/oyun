@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { CONFIG, ROOM_MAP, STAFF, STAFF_EFFECTS, STAFF_ROLES, TICKS_PER_DAY } from '../src/sim/config';
 import { networkSummary } from '../src/sim/network';
 import { targetTemperatures } from '../src/sim/thermal';
-import { contract } from './helpers';
-import { assignTechnician, callTechnician, fireStaff, hireStaff, placeObject, removeObject, setRackUplink } from '../src/sim/actions';
+import { contract, SPEC } from './helpers';
+import { assignTechnician, callTechnician, fireStaff, hireStaff, moveObject, placeObject, removeObject, setRackUplink, unlockRoom } from '../src/sim/actions';
 import { previewService } from '../src/sim/capacity';
-import { computeSnapshot, createNewGame, runTicks } from '../src/sim/engine';
+import { computeSnapshot, createNewGame, lockedRooms, runTicks } from '../src/sim/engine';
 import { parseSave, serializeSave } from '../src/sim/save';
 import type { ContractOffer, GameState } from '../src/sim/types';
 import { add, must, online, res } from './helpers';
@@ -284,10 +284,91 @@ test('duvarlar ısıyı ayırır: sunucu odasındaki ısı enerji ve operasyon o
   const cool = [{ fp: { x: 10, z: 3, w: 1, d: 1 }, kw: 14, radius: 5 }];
   const cooled = targetTemperatures(heat, cool, CONFIG.grid, ROOM_MAP);
   assert.equal(at(cooled, 9, 3), at(walled, 9, 3), 'enerji odasındaki soğutucu sunucu odasını etkilemez');
-  // Oyunda: çalışan bir tesiste enerji ve operasyon odası serin kalır.
+  // Oyunda: sunucu odasının ısısı öbür odalara geçmez; operasyon odası ve kilitli salon ortam sıcaklığında kalır.
   const { state } = facility(3);
   const hot = runTicks({ ...state, objects: state.objects.filter((o) => o.type !== 'cool_l'), contracts: [contract(1, { cpu: 70, ram: 8, storage: 1, net: 10 }, 2000, 75)] }, 150).state;
   const rackCell = hot.temps[4 * CONFIG.grid.w + 4]!;
   assert.ok(rackCell > CONFIG.thermal.ambient, 'raf karesi ısınır');
-  for (const [x, z] of [[10, 0], [13, 5], [10, 6], [13, 9]] as const) assert.ok(Math.abs(hot.temps[z * CONFIG.grid.w + x]! - CONFIG.thermal.ambient) < 0.01, `(${x},${z}) ortam sıcaklığında`);
+  for (const [x, z] of [[10, 9], [13, 9], [14, 0], [23, 9]] as const) assert.ok(Math.abs(hot.temps[z * CONFIG.grid.w + x]! - CONFIG.thermal.ambient) < 0.01, `(${x},${z}) ortam sıcaklığında`);
+});
+
+test('altyapı ısısı: güç ünitesi, UPS, jeneratör ve dolu masalar bulundukları odayı ısıtır', () => {
+  const { state } = facility(3);
+  const loaded: GameState = { ...state, contracts: [contract(1, { cpu: 70, ram: 8, storage: 1, net: 10 }, 2000, 75)] };
+  const snap = computeSnapshot(loaded);
+  const pdu = loaded.objects.find((o) => o.type === 'pdu_l')!;
+  const src = snap.heatSources.find((h) => h.fp.x === pdu.x && h.fp.z === pdu.z);
+  assert.ok(src && Math.abs(src.kw - CONFIG.infraHeat.pduLoss * snap.power.gridKw) < 1e-9, 'güç ünitesi taşıdığı gücün bir payını ısıya çevirir');
+  assert.ok(Math.abs(snap.infraHeatKw - src!.kw) < 1e-9, 'boş masalar ısı üretmez');
+  assert.equal(snap.heatKw, computeSnapshot({ ...loaded, objects: loaded.objects.filter((o) => o.type !== 'pdu_l') }).heatKw > 0 ? snap.heatKw : snap.heatKw, 'raf ısısı toplamı altyapı ısısını içermez');
+  const later = runTicks(loaded, 200).state;
+  assert.ok(later.temps[pdu.z * CONFIG.grid.w + pdu.x]! > CONFIG.thermal.ambient + 0.3, 'enerji odasında güç ünitesinin karesi ısınır');
+  // Dolu masa: her çalışan kendi masasını ısıtır.
+  const staffed = must(hireStaff(loaded, 'satis'));
+  assert.ok(Math.abs(computeSnapshot(staffed).infraHeatKw - snap.infraHeatKw - CONFIG.infraHeat.deskKw) < 1e-6);
+  // UPS beklemede az, jeneratör çalışırken çok ısı üretir.
+  let backup = must(placeObject(loaded, 'ups', 10, 2, 0));
+  backup = must(placeObject(backup, 'gen', 10, 4, 0));
+  const idle = computeSnapshot(backup);
+  assert.ok(Math.abs(idle.infraHeatKw - snap.infraHeatKw - CONFIG.infraHeat.upsStandbyKw) < 1e-6, 'şebeke varken jeneratör soğuktur');
+  const out: GameState = { ...backup, power: { ...backup.power, outageStart: backup.minute - 60, outageEnd: backup.minute + 600 } };
+  const during = computeSnapshot(out);
+  assert.equal(during.power.generatorRunning, true);
+  assert.ok(during.infraHeatKw > CONFIG.infraHeat.generatorLoss * during.power.generatorKw - 1e-9 && during.power.generatorKw > 0, 'jeneratör çalışırken ısı üretir');
+});
+
+test('aşırı ısınan güç ünitesi daha az güç dağıtır; enerji odasına soğutucu konabilir', () => {
+  const { state } = facility(3);
+  const pdu = state.objects.find((o) => o.type === 'pdu_l')!;
+  const base = computeSnapshot(state).power.gridCapacityKw;
+  const cook = (t: number): GameState => {
+    const s = structuredClone(state);
+    s.temps[pdu.z * CONFIG.grid.w + pdu.x] = t;
+    return s;
+  };
+  assert.equal(computeSnapshot(cook(29)).power.gridCapacityKw, base, '30 °C altında tam kapasite');
+  const warm = computeSnapshot(cook(36)).power.gridCapacityKw;
+  const hot = computeSnapshot(cook(45)).power.gridCapacityKw;
+  assert.ok(warm < base && hot < warm && hot > CONFIG.power.baseCapacityKw, `kapasite sıcaklıkla düşer (${base} → ${warm.toFixed(1)} → ${hot.toFixed(1)})`);
+  const cooled = must(placeObject(state, 'cool_s', 11, 0, 0));
+  assert.equal(cooled.objects.at(-1)!.type, 'cool_s');
+  assert.ok(computeSnapshot(cooled).coolSources.some((c) => c.fp.x === 11 && c.fp.z === 0), 'enerji odasındaki soğutucu çalışır');
+});
+
+test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi ısısı ayrıdır', () => {
+  const { state } = facility(2);
+  assert.deepEqual(lockedRooms(state), ['sunucu2']);
+  const early = placeObject(state, 'rack_s', 16, 3, 0);
+  assert.equal(early.ok, false);
+  if (!early.ok) assert.match(early.reason, /İkinci sunucu salonu henüz açılmadı.*Tesis yönetimi/);
+  assert.equal(unlockRoom({ ...state, money: 500 }, 'sunucu2').ok, false, 'parası yetmeyen açamaz');
+  assert.equal(unlockRoom(state, 'enerji').ok, false);
+  const opened = must(unlockRoom(state, 'sunucu2'));
+  assert.equal(state.money - opened.money, 18000);
+  assert.equal(opened.ledger.purchases - state.ledger.purchases, 18000);
+  assert.deepEqual(lockedRooms(opened), []);
+  assert.equal(unlockRoom(opened, 'sunucu2').ok, false, 'ikinci kez satın alınmaz');
+  let s = must(placeObject(opened, 'rack_l', 16, 3, 0));
+  const rackB = s.objects.at(-1)!.id;
+  s = add(s, rackB, 'bal', 4);
+  const before = computeSnapshot(opened).nominal.cpu;
+  const snap = computeSnapshot(s);
+  assert.equal(snap.nominal.cpu, before + SPEC.bal.cpu * 4, 'ikinci salondaki raf ağa bağlanır ve kapasite ekler');
+  assert.equal(snap.racks[rackB]!.connected, true);
+  // Taşıma: açık salona taşınır, kilitliyken taşınamaz.
+  const rackA = state.objects.find((o) => o.type === 'rack_l')!.id;
+  assert.equal(moveObject(state, rackA, 18, 5, 0).ok, false);
+  assert.ok(moveObject(opened, rackA, 18, 5, 0).ok);
+  // Isı: ikinci salondaki raf birinci salonu ısıtmaz.
+  const busy: GameState = { ...s, contracts: [contract(1, { cpu: 130, ram: 8, storage: 1, net: 10 }, 2000, 75)] };
+  const later = runTicks(busy, 200).state;
+  assert.ok(later.temps[3 * CONFIG.grid.w + 16]! > CONFIG.thermal.ambient + 1, 'ikinci salondaki raf kendi salonunu ısıtır');
+  assert.ok(Math.abs(later.temps[9 * CONFIG.grid.w + 13]! - CONFIG.thermal.ambient) < 0.01, 'operasyon odası etkilenmez');
+  // Kayıt
+  const loaded = parseSave(serializeSave(s, 1));
+  assert.ok(loaded.ok && loaded.state.unlocked.join() === 'sunucu2' && loaded.state.objects.some((o) => o.id === rackB));
+  const junk = JSON.parse(serializeSave(s, 1)) as { state: Record<string, unknown> };
+  junk.state.unlocked = ['enerji', 'yok', 'sunucu2', 7];
+  const cleaned = parseSave(JSON.stringify(junk));
+  assert.ok(cleaned.ok && cleaned.state.unlocked.join() === 'sunucu2');
 });

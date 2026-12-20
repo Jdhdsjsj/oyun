@@ -46,9 +46,12 @@ export function serverDrawKw(spec: Pick<ServerSpec, 'powerKw'>, load: number): n
   return safe(spec.powerKw) * (idle + (1 - idle) * clamp(load, 0, 1));
 }
 
-export function powerCapacityKw(objects: readonly PlacedObject[]): number {
+export function powerCapacityKw(objects: readonly PlacedObject[], derate?: (obj: PlacedObject) => number): number {
   let total = CONFIG.power.baseCapacityKw;
-  for (const obj of objects) total += safe(objectDef(obj.type)?.capacityKw);
+  for (const obj of objects) {
+    const kw = safe(objectDef(obj.type)?.capacityKw);
+    if (kw > 0) total += kw * (derate ? clamp(safe(derate(obj), 1), 0, 1) : 1);
+  }
   return total;
 }
 
@@ -56,7 +59,8 @@ export function isOutage(power: PowerState, minute: number): boolean {
   return power.outageEnd > power.outageStart && minute >= power.outageStart && minute < power.outageEnd;
 }
 
-export function powerSummary(objects: readonly PlacedObject[], load: number, power?: PowerState, minute = 0): PowerSummary {
+/** `derate`: güç ünitesinin bulunduğu yerin sıcaklığına göre kapasite çarpanı (aşırı ısınan ünite daha az güç dağıtır). */
+export function powerSummary(objects: readonly PlacedObject[], load: number, power?: PowerState, minute = 0, derate?: (obj: PlacedObject) => number): PowerSummary {
   let serversKw = 0;
   let coolingKw = 0;
   let networkKw = 0;
@@ -83,7 +87,7 @@ export function powerSummary(objects: readonly PlacedObject[], load: number, pow
     }
   }
   const demandKw = serversKw + coolingKw + networkKw;
-  const gridCapacityKw = powerCapacityKw(objects);
+  const gridCapacityKw = powerCapacityKw(objects, derate);
   const outage = power ? isOutage(power, minute) : false;
 
   let capacityKw = gridCapacityKw;

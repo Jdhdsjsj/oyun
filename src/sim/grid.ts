@@ -27,7 +27,7 @@ export interface GridSize {
 
 export type PlacementCheck =
   | { ok: true; footprint: Footprint }
-  | { ok: false; reason: 'unknown' | 'bounds' | 'overlap' | 'room' | 'wall'; blockerId?: number; allowed?: string };
+  | { ok: false; reason: 'unknown' | 'bounds' | 'overlap' | 'room' | 'wall' | 'locked'; blockerId?: number; allowed?: string };
 
 export function footprintOf(type: string, x: number, z: number, rot: Rot): Footprint | null {
   const def = objectDef(type);
@@ -75,6 +75,8 @@ export function canPlace(
   grid: GridSize = CONFIG.grid,
   /** Taşınan nesnenin kendisi: çakışma denetiminde yok sayılır. */
   ignoreId: number | null = null,
+  /** Henüz satın alınmamış odaların kimlikleri. */
+  locked: readonly string[] = [],
 ): PlacementCheck {
   const fp = footprintOf(type, x, z, rot);
   if (!fp) return { ok: false, reason: 'unknown' };
@@ -85,6 +87,7 @@ export function canPlace(
     const first = roomAt(fp.x, fp.z);
     const last = roomAt(fp.x + fp.w - 1, fp.z + fp.d - 1);
     if (!first || !last || first.id !== last.id) return { ok: false, reason: 'wall' };
+    if (locked.includes(first.id)) return { ok: false, reason: 'locked', allowed: first.name };
     if (kind && !first.kinds.includes(kind)) return { ok: false, reason: 'room', allowed: roomsFor(kind).map((r) => r.name).join(' ya da ') };
   }
   for (const other of objects) {
@@ -114,6 +117,7 @@ export function describePlacementFailure(check: PlacementCheck): string {
   if (check.ok) return '';
   if (check.reason === 'bounds') return 'Buraya sığmıyor: nesne oda sınırının dışına taşıyor.';
   if (check.reason === 'overlap') return 'Bu alan dolu: başka bir nesneyle çakışıyor.';
+  if (check.reason === 'locked') return `${check.allowed ?? 'Bu oda'} henüz açılmadı. Tesis yönetimi penceresinden (T) satın alabilirsin.`;
   if (check.reason === 'wall') return 'Buraya sığmıyor: nesne iki odayı ayıran duvarın üstüne geliyor.';
   if (check.reason === 'room') return `Bu nesne bu odaya konamaz. Yeri: ${check.allowed ?? 'başka bir oda'}.`;
   return 'Bilinmeyen nesne türü.';

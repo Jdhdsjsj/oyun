@@ -2,7 +2,7 @@
 import { useState, type ReactElement } from 'react';
 import { ISP_PLANS, objectDisplayName } from '../sim/catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS, companyHex } from '../sim/company';
-import { CONFIG, OBJECTS, STAFF, STAFF_ROLES } from '../sim/config';
+import { CONFIG, OBJECTS, ROOMS, STAFF, STAFF_ROLES } from '../sim/config';
 import { usedSlots } from '../sim/capacity';
 import { dayOf, objectLabel, type Snapshot } from '../sim/engine';
 import { PART_EFFECT, PART_KINDS, PART_LABEL, incidentText, readingFlags, replaceCost, serverReadings } from '../sim/faults';
@@ -308,10 +308,30 @@ export function FacilityModal({ state, snap, actions, onClose }: Props): ReactEl
       <div className="stat-strip">
         <div><small>Güç</small><strong>{kw(snap.power.demandKw)} / {kw(snap.power.capacityKw)}</strong></div>
         <div><small>Isı / soğutma</small><strong>{kw(snap.heatKw)} / {kw(snap.coolingKw)}</strong></div>
+        <div><small>Altyapı ısısı</small><strong>{kw(snap.infraHeatKw)}</strong></div>
         <div><small>Oda sıcaklığı</small><strong>{temp(snap.roomTemp)}</strong></div>
         <div><small>Günlük elektrik</small><strong>{money(snap.dailyElectricity)}</strong></div>
         <div><small>Etkin uyarı</small><strong data-alerts>{snap.alertCount} · {state.incidents.length} arıza{busy > 0 ? ` (${busy} teknisyende)` : ''}</strong></div>
       </div>
+      <h3 className="sub">Odalar</h3>
+      <ul className="plans rooms">
+        {ROOMS.map((room) => {
+          const locked = room.price !== undefined && !state.unlocked.includes(room.id);
+          const count = state.objects.filter((o) => o.x >= room.x0 && o.x <= room.x1 && o.z >= room.z0 && o.z <= room.z1).length;
+          return (
+            <li key={room.id} className={`plan${locked ? '' : ' is-current'}`} data-room={room.id}>
+              <div>
+                <strong>{room.name}</strong>
+                <span>{room.hint}</span>
+                <span>{room.x1 - room.x0 + 1}×{room.z1 - room.z0 + 1} kare · {locked ? 'kilitli' : `${count} nesne`}</span>
+              </div>
+              {locked ? (
+                <button type="button" className="btn btn-xs btn-primary" data-unlock={room.id} onClick={() => actions.unlockRoom(room.id)}>Satın al · {money(room.price ?? 0)}</button>
+              ) : <span className="chip tone-good"><IconCheck /> Açık</span>}
+            </li>
+          );
+        })}
+      </ul>
       <h3 className="sub">Ekip</h3>
       <p className="note">Çalışanlar isteğe bağlıdır: işe alırsan o işi senin yerine yapar ve her gün maaş alır. İstediğin an çıkarabilirsin. Her çalışana operasyon odasında bir Çalışma Masası gerekir (masa {state.objects.filter((o) => o.type === 'desk').length}, ekip {state.staff.length}).{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''}</p>
       <ul className="plans staff">
