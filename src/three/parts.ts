@@ -204,6 +204,22 @@ function generatorParts(): PartSpec[] {
   ];
 }
 
+function deskParts(): PartSpec[] {
+  return [
+    { geo: 'box', mat: 'frame', size: [0.84, 0.04, 0.5], pos: [0, 0.74, -0.1] },
+    { geo: 'box', mat: 'frameDark', size: [0.04, 0.72, 0.46], pos: [-0.38, 0.36, -0.1] },
+    { geo: 'box', mat: 'frameDark', size: [0.04, 0.72, 0.46], pos: [0.38, 0.36, -0.1] },
+    // Ekran
+    { geo: 'box', mat: 'frameDark', size: [0.06, 0.12, 0.06], pos: [0, 0.82, -0.22] },
+    { geo: 'box', mat: 'interior', size: [0.52, 0.32, 0.03], pos: [0, 1.02, -0.22] },
+    { geo: 'box', mat: 'glow', size: [0.46, 0.26, 0.012], pos: [0, 1.02, -0.2], color: 0x1d5f8f },
+    // Sandalye
+    { geo: 'cyl', mat: 'frame', size: [0.06, 0.42, 0.06], pos: [0, 0.22, 0.26] },
+    { geo: 'box', mat: 'bezel', size: [0.4, 0.06, 0.4], pos: [0, 0.46, 0.26], color: 0x2a3446 },
+    { geo: 'box', mat: 'bezel', size: [0.4, 0.42, 0.05], pos: [0, 0.72, 0.44], color: 0x2a3446 },
+  ];
+}
+
 const CACHE = new Map<ObjectTypeId, PartSpec[]>();
 
 /** Nesne türünün sabit (sunucular hariç) parçaları. */
@@ -217,6 +233,7 @@ export function objectParts(type: ObjectTypeId): readonly PartSpec[] {
     else if (type === 'sw_s' || type === 'sw_l') parts = switchParts(type);
     else if (type === 'ups') parts = upsParts();
     else if (type === 'gen') parts = generatorParts();
+    else if (type === 'desk') parts = deskParts();
     else parts = cableParts();
     CACHE.set(type, parts);
   }

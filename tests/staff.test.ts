@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONFIG, STAFF, TICKS_PER_DAY } from '../src/sim/config';
-import { callTechnician, fireStaff, hireStaff, placeObject } from '../src/sim/actions';
+import { CONFIG, ROOM_MAP, STAFF, STAFF_EFFECTS, STAFF_ROLES, TICKS_PER_DAY } from '../src/sim/config';
+import { networkSummary } from '../src/sim/network';
+import { targetTemperatures } from '../src/sim/thermal';
+import { contract } from './helpers';
+import { assignTechnician, callTechnician, fireStaff, hireStaff, placeObject, removeObject, setRackUplink } from '../src/sim/actions';
 import { previewService } from '../src/sim/capacity';
 import { computeSnapshot, createNewGame, runTicks } from '../src/sim/engine';
 import { parseSave, serializeSave } from '../src/sim/save';
@@ -15,6 +18,7 @@ function facility(servers = 2): { state: GameState; rackId: number } {
   const rackId = s.objects.at(-1)!.id;
   s = add(s, rackId, 'bal', servers);
   s = must(placeObject(s, 'cool_l', 5, 4, 0));
+  for (const x of [10, 11, 12, 13]) s = must(placeObject(s, 'desk', x, 7, 0));
   return { state: { ...s, offers: [] }, rackId };
 }
 
@@ -152,4 +156,138 @@ test('çalışanlar kayıtta korunur; çalışan bilgisi olmayan eski kayıt bo�
   const cleaned = parseSave(JSON.stringify(junk));
   assert.ok(cleaned.ok);
   if (cleaned.ok) assert.deepEqual(cleaned.state.staff, ['satis'], 'bilinmeyen ve yinelenen roller ayıklanır');
+});
+
+test('masa: her çalışana bir masa gerekir; kullanılan masa kaldırılamaz', () => {
+  let s: GameState = online({ ...createNewGame(52), money: 100_000 });
+  const noDesk = hireStaff(s, 'satis');
+  assert.equal(noDesk.ok, false);
+  if (!noDesk.ok) assert.match(noDesk.reason, /Boş masa yok.*masa 0, ekip 0.*Çalışma Masası/);
+  s = must(placeObject(s, 'desk', 10, 7, 0));
+  const deskId = s.objects.at(-1)!.id;
+  s = must(hireStaff(s, 'satis'));
+  const second = hireStaff(s, 'teknisyen');
+  assert.equal(second.ok, false, 'tek masayla ikinci çalışan alınamaz');
+  const pull = removeObject(s, deskId);
+  assert.equal(pull.ok, false);
+  if (!pull.ok) assert.match(pull.reason, /Bu masa kullanılıyor/);
+  s = must(placeObject(s, 'desk', 11, 7, 0));
+  s = must(hireStaff(s, 'teknisyen'));
+  assert.ok(removeObject(must(fireStaff(s, 'satis')), deskId).ok, 'çalışan çıkınca masa kaldırılabilir');
+  // Eski kayıttan gelen masasız ekip çalışmaya devam eder.
+  const legacy: GameState = { ...online({ ...createNewGame(53), money: 50_000 }), staff: ['satis'] };
+  assert.equal(computeSnapshot(legacy).dailyWages, STAFF.satis.wage);
+  assert.equal(runTicks(legacy, 20).state.staff.length, 1);
+});
+
+test('dört rol vardır; müşteri temsilcisi memnuniyeti, enerji mühendisi faturayı etkiler', () => {
+  assert.deepEqual(STAFF_ROLES.slice().sort(), ['enerji', 'musteri', 'satis', 'teknisyen']);
+  const { state } = facility(2);
+  // Kapasitenin iki katını isteyen müşteri: hizmet yarım, memnuniyet düşer.
+  const hard: GameState = { ...state, contracts: [contract(1, { cpu: 96, ram: 8, storage: 1, net: 10 }, 2000, 75)] };
+  const plain = runTicks(hard, 60).state.contracts[0]!.satisfaction;
+  const cared = runTicks(must(hireStaff(hard, 'musteri')), 60).state.contracts[0]!.satisfaction;
+  assert.ok(plain < 75 && cared < 75 && cared > plain, `temsilciyle düşüş yavaşlar (${plain.toFixed(2)} → ${cared.toFixed(2)})`);
+  assert.ok(Math.abs((75 - cared) / (75 - plain) - STAFF_EFFECTS.satLossFactor) < 0.02);
+  const easy: GameState = { ...state, contracts: [contract(1, { cpu: 24, ram: 8, storage: 1, net: 10 }, 2000, 40)] };
+  const up = runTicks(easy, 60).state.contracts[0]!.satisfaction;
+  const upCared = runTicks(must(hireStaff(easy, 'musteri')), 60).state.contracts[0]!.satisfaction;
+  assert.ok(upCared > up && up > 40, 'iyi hizmette toparlanma hızlanır');
+
+  const base = computeSnapshot(easy);
+  const eng = must(hireStaff(easy, 'enerji'));
+  const withEng = computeSnapshot(eng);
+  assert.ok(Math.abs(withEng.dailyElectricity / base.dailyElectricity - STAFF_EFFECTS.electricityFactor) < 1e-9, 'tahmini fatura %12 düşer');
+  const a = runTicks(easy, TICKS_PER_DAY).state.history.at(-1)!;
+  const b = runTicks(eng, TICKS_PER_DAY).state.history.at(-1)!;
+  const billA = a.electricityServers + a.electricityCooling;
+  const billB = b.electricityServers + b.electricityCooling;
+  assert.ok(Math.abs(billB / billA - STAFF_EFFECTS.electricityFactor) < 0.01, `gerçek fatura da düşer (${billA.toFixed(0)} → ${billB.toFixed(0)})`);
+  assert.ok(Math.abs(b.energyKwh - a.energyKwh) < 1e-6, 'tüketilen enerji aynıdır; değişen birim maliyettir');
+});
+
+test('teknisyen bir rafa atanır: o raftaki parçalar yarı hızda yıpranır', () => {
+  const { state, rackId } = facility(3);
+  assert.equal(assignTechnician(state, rackId).ok, false, 'teknisyen yokken atama yapılamaz');
+  const hired = must(hireStaff(state, 'teknisyen'));
+  assert.equal(assignTechnician(hired, 999999).ok, false);
+  const assigned = must(assignTechnician(hired, rackId));
+  assert.equal(assigned.techRackId, rackId);
+  const wear = (s: GameState): number => 100 - runTicks(s, 200).state.objects.find((o) => o.id === rackId)!.servers[0]!.parts.disk;
+  const normal = wear(hired);
+  const careful = wear(assigned);
+  assert.ok(normal > 0 && Math.abs(careful / normal - STAFF_EFFECTS.assignedWearFactor) < 0.02, `yıpranma yarıya iner (${normal.toFixed(3)} → ${careful.toFixed(3)})`);
+  assert.equal(must(assignTechnician(assigned, null)).techRackId, null);
+  assert.equal(must(fireStaff(assigned, 'teknisyen')).techRackId, null, 'işten çıkınca atama kalkar');
+  assert.equal(must(removeObject({ ...assigned, contracts: [] }, rackId)).techRackId, null, 'raf kaldırılınca atama kalkar');
+  const loaded = parseSave(serializeSave(assigned, 1));
+  assert.ok(loaded.ok && loaded.state.techRackId === rackId, 'atama kayıtta korunur');
+});
+
+test('ağ kablosu elle bir anahtara takılabilir; dolu anahtar reddedilir', () => {
+  let s: GameState = { ...createNewGame(54), money: 100_000 };
+  s = must(placeObject(s, 'sw_s', 0, 0, 0));
+  const near = s.objects.at(-1)!.id;
+  s = must(placeObject(s, 'sw_s', 9, 9, 0));
+  const far = s.objects.at(-1)!.id;
+  s = must(placeObject(s, 'rack_s', 1, 1, 0));
+  const rack = s.objects.at(-1)!.id;
+  assert.equal(networkSummary(s.objects, s.net).links[rack], near, 'kendiliğinden en yakın anahtara bağlanır');
+  const wired = must(setRackUplink(s, rack, far));
+  assert.equal(networkSummary(wired.objects, wired.net).links[rack], far, 'elle seçilen anahtar kullanılır');
+  assert.equal(networkSummary(wired.objects, wired.net).switches.find((x) => x.id === far)!.used, 1);
+  const auto = must(setRackUplink(wired, rack, null));
+  assert.equal(networkSummary(auto.objects, auto.net).links[rack], near);
+  assert.equal(setRackUplink(s, rack, 424242).ok, false);
+  assert.equal(setRackUplink(s, near, far).ok, false, 'kablo yalnızca raftan çekilir');
+  // Seçilen anahtar kaldırılırsa raf otomatik bağlantıya döner.
+  const gone = must(removeObject(wired, far));
+  assert.equal(gone.objects.find((o) => o.id === rack)!.uplink, undefined);
+  assert.equal(networkSummary(gone.objects, gone.net).links[rack], near);
+  // Elle seçim kayıtta korunur.
+  const loaded = parseSave(serializeSave(wired, 1));
+  assert.ok(loaded.ok && loaded.state.objects.find((o) => o.id === rack)!.uplink === far);
+  // 8 girişi dolu anahtara dokuzuncu raf elle takılamaz.
+  let full: GameState = { ...createNewGame(55), money: 200_000 };
+  full = must(placeObject(full, 'sw_s', 0, 9, 0));
+  const only = full.objects.at(-1)!.id;
+  for (let i = 0; i < 8; i++) full = must(placeObject(full, 'rack_s', i, 8, 0));
+  full = must(placeObject(full, 'sw_s', 9, 0, 0));
+  full = must(placeObject(full, 'rack_s', 9, 2, 0));
+  assert.equal(networkSummary(full.objects, full.net).switches.find((x) => x.id === only)!.used, 8, 'ilk anahtarın sekiz girişi de dolu');
+  const ninth = full.objects.at(-1)!.id;
+  // Elle takılan kablo önceliklidir: otomatik bağlı raflardan biri öbür anahtara kayar.
+  const bumped = must(setRackUplink(full, ninth, only));
+  const sum = networkSummary(bumped.objects, bumped.net);
+  assert.equal(sum.links[ninth], only);
+  assert.equal(sum.switches.find((x) => x.id === only)!.used, 8);
+  assert.equal(sum.unconnected.length, 0, 'yerinden olan raf öbür anahtara bağlanır');
+  // Sekiz girişin hepsi elle doldurulmuşsa dokuzuncu kablo reddedilir.
+  let manual = full;
+  for (const r of full.objects.filter((o) => o.type === 'rack_s' && o.id !== ninth)) manual = must(setRackUplink(manual, r.id, only));
+  const refused = setRackUplink(manual, ninth, only);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.reason, /boş giriş yok/);
+});
+
+test('duvarlar ısıyı ayırır: sunucu odasındaki ısı enerji ve operasyon odasına geçmez', () => {
+  const heat = [{ fp: { x: 9, z: 3, w: 1, d: 1 }, kw: 12 }];
+  const open = targetTemperatures(heat, []);
+  const walled = targetTemperatures(heat, [], CONFIG.grid, ROOM_MAP);
+  const at = (t: number[], x: number, z: number): number => t[z * CONFIG.grid.w + x]!;
+  assert.equal(at(walled, 9, 3), at(open, 9, 3), 'kaynağın kendi odasında sonuç aynıdır');
+  assert.equal(at(walled, 7, 3), at(open, 7, 3));
+  assert.ok(at(open, 10, 3) > CONFIG.thermal.ambient + 5, 'duvar olmasaydı komşu kare ısınırdı');
+  assert.equal(at(walled, 10, 3), CONFIG.thermal.ambient, 'duvarın öbür yanı ortam sıcaklığında kalır');
+  assert.equal(at(walled, 12, 8), CONFIG.thermal.ambient);
+  // Soğutucu da duvarın öbür yanını soğutmaz.
+  const cool = [{ fp: { x: 10, z: 3, w: 1, d: 1 }, kw: 14, radius: 5 }];
+  const cooled = targetTemperatures(heat, cool, CONFIG.grid, ROOM_MAP);
+  assert.equal(at(cooled, 9, 3), at(walled, 9, 3), 'enerji odasındaki soğutucu sunucu odasını etkilemez');
+  // Oyunda: çalışan bir tesiste enerji ve operasyon odası serin kalır.
+  const { state } = facility(3);
+  const hot = runTicks({ ...state, objects: state.objects.filter((o) => o.type !== 'cool_l'), contracts: [contract(1, { cpu: 70, ram: 8, storage: 1, net: 10 }, 2000, 75)] }, 150).state;
+  const rackCell = hot.temps[4 * CONFIG.grid.w + 4]!;
+  assert.ok(rackCell > CONFIG.thermal.ambient, 'raf karesi ısınır');
+  for (const [x, z] of [[10, 0], [13, 5], [10, 6], [13, 9]] as const) assert.ok(Math.abs(hot.temps[z * CONFIG.grid.w + x]! - CONFIG.thermal.ambient) < 0.01, `(${x},${z}) ortam sıcaklığında`);
 });

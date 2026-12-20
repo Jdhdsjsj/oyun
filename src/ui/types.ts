@@ -45,6 +45,10 @@ export interface UiActions {
   declineMission(): void;
   setCompany(patch: Partial<Company>): void;
   hireStaff(role: string): void;
+  assignTechnician(rackId: number | null): void;
+  setRackUplink(rackId: number, switchId: number | null): void;
+  /** Takılı bir sunucunun kasasını 3D montaj görünümünde açar. */
+  inspectServer(rackId: number, serverId: number): void;
   fireStaff(role: string): void;
   setSettings(patch: Partial<Settings>): void;
   open(modal: ModalKind): void;

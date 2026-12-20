@@ -3,9 +3,79 @@
 // Kayıtlar kullanıcı veri klasöründe durur (Windows: %APPDATA%\SERVERCORE\saves) ve güncellemelerden etkilenmez.
 const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 app.setName('SERVERCORE');
+
+// Deneme kipi (yalnızca SERVERCORE_SMOKE=1 iken): uygulama kendini açar, yeni oyun / kaydet / yükle / 3D sahne akışlarını
+// dener, sonucu SERVERCORE_SMOKE_OUT dosyasına yazar ve penceresini kapatır. Otomatik derleme bunu paketlenmiş EXE üzerinde çalıştırır.
+// Gerçek kayıtlara dokunmamak için geçici bir veri klasörü kullanır.
+const SMOKE = process.env.SERVERCORE_SMOKE === '1';
+if (SMOKE) {
+  app.setPath('userData', path.join(os.tmpdir(), `servercore-smoke-${process.pid}`));
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+}
+let smokeResult = null;
+
+/** Oyun penceresinin içinde çalışır; her adımın sonucunu döndürür. */
+async function smokeScript() {
+  const steps = [];
+  const step = (name, ok, detail) => { steps.push({ name, ok: !!ok, detail: String(detail ?? '') }); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn, ms = 20000) => {
+    const t = Date.now();
+    while (Date.now() - t < ms) { try { const v = fn(); if (v) return v; } catch { /* bekle */ } await wait(100); }
+    return null;
+  };
+  try {
+    const sc = await until(() => window.__servercore && window.__servercore.scene() && window.__servercore, 30000);
+    step('oyun yüklendi', !!sc);
+    if (!sc) return steps;
+    const store = sc.store;
+    const bridge = window.servercoreDesktop;
+    step('masaüstü kayıt köprüsü', !!bridge && typeof bridge.dir === 'string' && bridge.dir.length > 0, bridge ? bridge.dir : 'yok');
+    const canvas = document.querySelector('canvas');
+    const gl = canvas ? canvas.getContext('webgl2') : null;
+    let frames = 0;
+    const tick = () => { frames++; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    await wait(2500);
+    const debug = sc.scene().debug();
+    step('3D sahne: WebGL bağlamı açık, kareler çiziliyor', !!gl && !gl.isContextLost() && canvas.width > 200 && frames > 5,
+      `${frames} kare / 2,5 sn, ${canvas ? canvas.width : 0}x${canvas ? canvas.height : 0}, ${JSON.stringify(debug).slice(0, 160)}`);
+    const key = (k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    const click = async (sel) => { const el = await until(() => document.querySelector(sel), 6000); if (el) el.click(); return !!el; };
+    const setMoney = (money) => store.dispatch((s) => ({ ok: true, state: { ...s, money }, message: '' }));
+    const openMenu = async () => { if (!document.querySelector('[data-new-game]')) key('m'); return !!(await until(() => document.querySelector('[data-new-game]'), 6000)); };
+
+    setMoney(4321);
+    step('menü açılır', await openMenu());
+    await click('[data-new-game]');
+    await until(() => document.querySelector('#new-name'), 6000);
+    await click('.modal .btn-danger');
+    await until(() => store.state.money === 14000, 6000);
+    step('yeni oyun: başlangıç bütçesi ve boş tesis', store.state.money === 14000 && store.state.objects.length === 0 && store.state.minute === 0, `kasa ${store.state.money}`);
+
+    setMoney(12345);
+    await openMenu();
+    await click('[data-save]');
+    const raw = await until(() => bridge && bridge.read('servercore.save.manual'), 6000);
+    let saved = null;
+    try { saved = JSON.parse(raw); } catch { /* bozuk */ }
+    step('kaydet: kayıt dosyası yazıldı ve okunabiliyor', !!saved && !!saved.state && saved.state.money === 12345, raw ? `${raw.length} bayt` : 'dosya yok');
+
+    setMoney(1);
+    await openMenu();
+    await click('[data-load="manual"]');
+    await until(() => store.state.money === 12345, 6000);
+    step('yükle: kayıttaki durum geri geldi', store.state.money === 12345, `kasa ${store.state.money}`);
+  } catch (err) {
+    step('beklenmeyen hata', false, err && err.message ? err.message : String(err));
+  }
+  return steps;
+}
 const saveDir = () => path.join(app.getPath('userData'), 'saves');
 // Yalnızca oyunun kendi anahtarları dosyaya dönüşür; yol içeren ya da tanınmayan anahtarlar reddedilir.
 const fileFor = (key) => (/^servercore\.[a-z.]{1,40}$/.test(String(key)) ? path.join(saveDir(), `${key}.json`) : null);
@@ -51,6 +121,37 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   void win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  if (SMOKE) {
+    win.webContents.once('did-finish-load', async () => {
+      let steps;
+      try {
+        steps = await Promise.race([
+          win.webContents.executeJavaScript(`(${smokeScript.toString()})()`, true),
+          new Promise((resolve) => setTimeout(() => resolve([{ name: 'zaman aşımı', ok: false, detail: '120 sn içinde bitmedi' }]), 120000)),
+        ]);
+      } catch (err) {
+        steps = [{ name: 'deneme betiği çalışmadı', ok: false, detail: String(err && err.message ? err.message : err) }];
+      }
+      const file = path.join(saveDir(), 'servercore.save.manual.json');
+      steps.push({ name: 'kayıt dosyası kullanıcı veri klasöründe', ok: fs.existsSync(file), detail: file });
+      smokeResult = steps;
+      win.close();
+    });
+    win.webContents.once('render-process-gone', (_e, details) => {
+      smokeResult = [{ name: 'oyun süreci çöktü', ok: false, detail: details && details.reason }];
+      win.destroy();
+    });
+  }
+}
+
+function finishSmoke() {
+  const steps = smokeResult ?? [{ name: 'deneme tamamlanmadan pencere kapandı', ok: false, detail: '' }];
+  steps.push({ name: 'pencere kapandı, uygulama çıkıyor', ok: true, detail: '' });
+  const ok = steps.every((s) => s.ok);
+  try {
+    if (process.env.SERVERCORE_SMOKE_OUT) fs.writeFileSync(process.env.SERVERCORE_SMOKE_OUT, JSON.stringify({ ok, version: app.getVersion(), steps }, null, 2), 'utf8');
+  } catch { /* sonuç yazılamadıysa çıkış kodu yine de bildirir */ }
+  app.exit(ok ? 0 : 1);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -61,5 +162,5 @@ if (!app.requestSingleInstanceLock()) {
     if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
   });
   app.whenReady().then(createWindow);
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', () => (SMOKE ? finishSmoke() : app.quit()));
 }

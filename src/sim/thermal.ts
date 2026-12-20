@@ -38,26 +38,45 @@ export function targetTemperatures(
   heat: readonly HeatSource[],
   cool: readonly CoolSource[],
   grid: GridSize = CONFIG.grid,
+  /** Kare → oda numarası. Verilirse ısı ve soğutma duvarları aşmaz; her odanın kendi denge sıcaklığı olur. */
+  zones: readonly number[] | null = null,
 ): number[] {
-  const totalHeat = heat.reduce((s, h) => s + Math.max(0, safe(h.kw)), 0);
-  const totalCool = cool.reduce((s, c) => s + Math.max(0, safe(c.kw)), 0);
-  const room = roomTemperature(totalHeat, totalCool);
+  const zoneOf = (x: number, z: number): number => (zones ? zones[z * grid.w + x] ?? -1 : 0);
+  const zoneOfFp = (fp: Footprint): number => zoneOf(clamp(Math.round(fp.x), 0, grid.w - 1), clamp(Math.round(fp.z), 0, grid.d - 1));
+  const heatZones = heat.map((h) => zoneOfFp(h.fp));
+  const coolZones = cool.map((c) => zoneOfFp(c.fp));
+  const base = new Map<number, number>();
+  const roomOf = (zone: number): number => {
+    let t = base.get(zone);
+    if (t === undefined) {
+      const h = heat.reduce((s, x, i) => s + (heatZones[i] === zone ? Math.max(0, safe(x.kw)) : 0), 0);
+      const c = cool.reduce((s, x, i) => s + (coolZones[i] === zone ? Math.max(0, safe(x.kw)) : 0), 0);
+      t = roomTemperature(h, c);
+      base.set(zone, t);
+    }
+    return t;
+  };
   const out = new Array<number>(grid.w * grid.d);
   for (let z = 0; z < grid.d; z++) {
     for (let x = 0; x < grid.w; x++) {
+      const zone = zoneOf(x, z);
       let local = 0;
-      for (const h of heat) {
+      for (let i = 0; i < heat.length; i++) {
+        if (heatZones[i] !== zone) continue;
+        const h = heat[i] as HeatSource;
         const d = distanceToFootprint(x, z, h.fp);
         if (d < T.heatReach) local += Math.max(0, safe(h.kw)) * (1 - d / T.heatReach);
       }
       let cooling = 0;
-      for (const c of cool) {
+      for (let i = 0; i < cool.length; i++) {
+        if (coolZones[i] !== zone) continue;
+        const c = cool[i] as CoolSource;
         const reach = c.radius + 1;
         const d = distanceToFootprint(x, z, c.fp);
         if (d < reach) cooling += Math.max(0, safe(c.kw)) * (1 - d / reach);
       }
       const delta = Math.max(-T.maxLocalCooling, local * T.localRisePerKw - cooling * T.localCoolPerKw);
-      out[z * grid.w + x] = clamp(room + delta, T.minTemp, T.maxTemp);
+      out[z * grid.w + x] = clamp(roomOf(zone) + delta, T.minTemp, T.maxTemp);
     }
   }
   return out;

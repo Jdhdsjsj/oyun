@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { CONFIG, OBJECTS, roomsFor, type ObjectTypeId } from './sim/config';
 import {
-  acceptMission, acceptOffer, callTechnician, fireStaff, hireStaff, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
+  acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, hireStaff, setRackUplink, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
   keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
   saveTemplate, setAllCoolers, setCompany, setIspPlan, setRackPower, setSettings, toggleObject, toggleServer,
 } from './sim/actions';
 import { companyHex } from './sim/company';
 import type { GameMode } from './sim/types';
+import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
@@ -97,6 +98,7 @@ export function App(): ReactElement {
   const [slots, setSlots] = useState<SlotInfo[]>(readSlots);
   const [sheet, setSheet] = useState<'build' | 'detail' | null>(null);
   const [walking, setWalking] = useState(false);
+  const [builderInit, setBuilderInit] = useState<{ build: BuildParts; name: string } | null>(null);
   const [sound, setSound] = useState(false);
   const [newName, setNewName] = useState('Servercore Veri Merkezi');
   const [newMode, setNewMode] = useState<GameMode>('kariyer');
@@ -238,6 +240,17 @@ export function App(): ReactElement {
     declineMission() { run((s) => declineMission(s)); },
     setCompany(patch) { run((s) => setCompany(s, patch)); },
     hireStaff(role) { run((s) => hireStaff(s, role)); },
+    assignTechnician(rackId) { run((s) => assignTechnician(s, rackId)); },
+    setRackUplink(rackId, switchId) { run((s) => setRackUplink(s, rackId, switchId)); },
+    inspectServer(rackId, serverId) {
+      const server = store.state.objects.find((o) => o.id === rackId)?.servers.find((x) => x.id === serverId);
+      if (!server?.spec.build) {
+        pushToast('info', 'Bu sunucu eski bir kayıttan geliyor; parça listesi tutulmadığı için kasası incelenemiyor.');
+        return;
+      }
+      setBuilderInit({ build: server.spec.build, name: server.spec.name });
+      setModal('builder');
+    },
     fireStaff(role) { run((s) => fireStaff(s, role)); },
     setSettings(patch) { run((s) => setSettings(s, patch), true); },
     toggleWalk() {
@@ -264,6 +277,7 @@ export function App(): ReactElement {
     refreshOffers() { run((s) => refreshOffers(s)); },
     open(kind) {
       setFinanceDay(null);
+      setBuilderInit(null);
       setModal(kind);
       if (kind === 'menu') setSlots(readSlots());
     },
@@ -519,7 +533,7 @@ export function App(): ReactElement {
           onOpen={(kind) => setModal(kind)}
         />
       )}
-      {modal === 'builder' && <BuilderModal state={state} rackId={selectedRackId} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'builder' && <BuilderModal state={state} rackId={selectedRackId} actions={actions} initial={builderInit} onClose={() => setModal(null)} />}
       {modal === 'network' && <NetworkModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'faults' && <FaultsModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'company' && <CompanyModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}

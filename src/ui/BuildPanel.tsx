@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { OBJECTS, type ObjectDef, type ObjectTypeId, roomsFor } from '../sim/config';
 import { ServerPicker } from './Servers';
+import { objectDisplayName } from '../sim/catalog';
 import { money, num } from '../sim/format';
 import { canAfford } from '../sim/num';
 import type { GameState } from '../sim/types';
@@ -13,6 +14,7 @@ const GROUPS: { title: string; hint: string; items: ObjectTypeId[] }[] = [
   { title: 'Soğutma', hint: 'Sıcak rafların yakınına koy.', items: ['cool_s', 'cool_l'] },
   { title: 'Ağ', hint: 'Raflar anahtara bağlanmadan iş alamaz. İnternet tarifesini Ağ penceresinden seç.', items: ['sw_s', 'sw_l'] },
   { title: 'Güç', hint: 'Güç üniteleri kapasiteyi artırır; UPS ve jeneratör kesintide tesisi ayakta tutar.', items: ['pdu_s', 'pdu_l', 'ups', 'gen'] },
+  { title: 'Operasyon', hint: 'Her çalışana bir masa gerekir. Çalışanları Tesis yönetiminden (T) işe alırsın.', items: ['desk'] },
   { title: 'Dekor', hint: 'Yalnızca görünüm.', items: ['cable'] },
 ];
 
@@ -22,6 +24,7 @@ function objectIcon(type: ObjectTypeId): ReactNode {
   if (kind === 'cooler') return type === 'cool_l' ? <IconSnow /> : <IconFan />;
   if (kind === 'pdu' || kind === 'ups' || kind === 'generator') return <IconBolt />;
   if (kind === 'switch') return <IconGrid />;
+  if (kind === 'desk') return <IconServer />;
   return <IconCable />;
 }
 
@@ -32,6 +35,7 @@ export function objectFacts(def: ObjectDef): string {
   if (def.kind === 'pdu') return `+${num(def.capacityKw ?? 0)} kW güç kapasitesi`;
   if (def.kind === 'switch') return `${def.ports} raf girişi · ${num(def.mbps ?? 0)} Mbps`;
   if (def.kind === 'ups') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.backupMinutes} dk`;
+  if (def.kind === 'desk') return 'Bir çalışan için yer';
   if (def.kind === 'generator') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.startDelayMinutes} dk gecikme`;
   return 'Oynanışı etkilemez';
 }
@@ -69,7 +73,7 @@ export function BuildPanel({ state, placement, selectedRackId, grid, heat, walki
                 >
                   <span className="buy-icon">{objectIcon(type)}</span>
                   <span className="buy-main">
-                    <span className="buy-name">{def.name}</span>
+                    <span className="buy-name">{objectDisplayName(type, def.name, state.settings.realNames)}</span>
                     <span className="buy-facts">{objectFacts(def)}</span>
                     <span className="buy-meta">
                       {def.w}×{def.d} kare{def.kind !== 'decor' ? ` · ${roomsFor(def.kind).map((r) => r.name).join(', ')}` : ''}

@@ -4,7 +4,7 @@
  * simülasyon kodu buradaki sayıları okur, kendi içinde sabit taşımaz.
  */
 
-export type ObjectKind = 'rack' | 'cooler' | 'pdu' | 'decor' | 'switch' | 'ups' | 'generator';
+export type ObjectKind = 'rack' | 'cooler' | 'pdu' | 'decor' | 'switch' | 'ups' | 'generator' | 'desk';
 
 export interface ObjectDef {
   kind: ObjectKind;
@@ -78,6 +78,10 @@ export const OBJECTS = {
   gen: {
     kind: 'generator', name: 'Jeneratör', desc: 'Kesintide 20 dakika içinde devreye girer, 30 kW sağlar. Çalışırken yakıt harcar.',
     price: 9000, w: 2, d: 1, height: 1.5, maintenance: 40, backupKw: 30, startDelayMinutes: 20, fuelPerHour: 45,
+  },
+  desk: {
+    kind: 'desk', name: 'Çalışma Masası', desc: 'Operasyon odasına konur. Her çalışana bir masa gerekir.',
+    price: 450, w: 1, d: 1, height: 1.2, maintenance: 5,
   },
 } as const satisfies Record<string, ObjectDef>;
 
@@ -271,15 +275,33 @@ export const ROOMS: readonly RoomDef[] = [
     hint: 'Raflar, soğutucular ve ağ anahtarları buraya kurulur.', color: 0x3fe0d0,
   },
   {
-    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 9, kinds: ['pdu', 'ups', 'generator', 'decor'],
+    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'decor'],
     hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur.', color: 0xffb547,
+  },
+  {
+    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'decor'],
+    hint: 'Çalışanların masaları buraya konur; her çalışana bir masa gerekir.', color: 0x5aaaff,
   },
 ];
 
-/** Odaları ayıran duvarlar: x = sabit çizgi (kare sınırı), z aralığı ve kapı boşluğu kare sınırı koordinatlarıyla. */
-export const WALLS: readonly { x: number; z0: number; z1: number; door: readonly [number, number] }[] = [
-  { x: 10, z0: 0, z1: 10, door: [4.1, 5.9] },
+/**
+ * Odaları ayıran duvarlar. `axis: 'x'` → x = at çizgisi boyunca, z ekseninde from..to arası uzanır;
+ * `axis: 'z'` → z = at çizgisi boyunca, x ekseninde from..to arası. Kapılar aynı eksendeki aralıklardır (kare sınırı koordinatları).
+ */
+export interface WallDef { axis: 'x' | 'z'; at: number; from: number; to: number; doors: readonly (readonly [number, number])[] }
+export const WALLS: readonly WallDef[] = [
+  { axis: 'x', at: 10, from: 0, to: 10, doors: [[2.1, 3.9], [7.1, 8.9]] },
+  { axis: 'z', at: 6, from: 10, to: 14, doors: [[11.1, 12.9]] },
 ];
+
+/** Her karenin oda numarası (ROOMS sırası; oda dışı −1). Isı hesabında duvarlar bu haritayla ayrılır. */
+export const ROOM_MAP: readonly number[] = (() => {
+  const out: number[] = [];
+  for (let z = 0; z < CONFIG.grid.d; z++) {
+    for (let x = 0; x < CONFIG.grid.w; x++) out.push(ROOMS.findIndex((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1));
+  }
+  return out;
+})();
 
 export function roomAt(x: number, z: number): RoomDef | null {
   return ROOMS.find((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) ?? null;
@@ -300,8 +322,19 @@ export const STAFF = {
   },
   teknisyen: {
     name: 'Bakım Teknisyeni', wage: 220, hireFee: 400,
-    desc: 'Arızalara kendiliğinden ve iki kat hızlı müdahale eder. Çağrı ücreti ödemezsin; yalnızca parça parası kesilir.',
+    desc: 'Arızalara kendiliğinden ve iki kat hızlı müdahale eder; çağrı ücreti ödemezsin, yalnızca parça parası kesilir. Bir rafa atarsan o raftaki parçalar yarı hızda yıpranır.',
+  },
+  musteri: {
+    name: 'Müşteri Temsilcisi', wage: 190, hireFee: 350,
+    desc: 'Müşterilerle ilgilenir: hizmet aksadığında memnuniyet %35 daha yavaş düşer, iyi hizmette %25 daha hızlı toparlanır.',
+  },
+  enerji: {
+    name: 'Enerji Mühendisi', wage: 210, hireFee: 400,
+    desc: 'Tüketimi dengeler: şebeke elektrik faturası %12 düşer.',
   },
 } as const;
+
+/** Çalışanların etkileri (çarpanlar). */
+export const STAFF_EFFECTS = { satLossFactor: 0.65, satGainFactor: 1.25, electricityFactor: 0.88, assignedWearFactor: 0.5 } as const;
 export type StaffRole = keyof typeof STAFF;
 export const STAFF_ROLES = Object.keys(STAFF) as StaffRole[];

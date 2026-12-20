@@ -140,16 +140,23 @@ export function TopBar({ state, snap, actions }: Props): ReactElement {
           }
         />
         <Stat
-          id="netcap" icon={<IconGridNet />} label="Ağ" value={`${num(snap.demand.net)} / ${num(snap.net.capacityMbps)} Mbps`}
+          id="netcap" icon={<IconGridNet />} label="Ağ (Mbps)" value={`${num(snap.demand.net)} / ${num(snap.net.capacityMbps)}`}
           tone={netTone2} status={netStatus2}
           meter={{ value: netRatio, text: netStatus2 }}
           onClick={() => actions.open('network')}
           tip={
             <>
               Sözleşmelerin istediği hız / sunabildiğin hız. Hız, internet tarifesi ile anahtarların hızından küçük olanıdır.
-              {snap.effective.gpu + snap.demand.gpu > 0 && <span className="tip-lines"><span>GPU kullanımı {num(snap.demand.gpu)} / {num(snap.effective.gpu)} birim ({percent(Math.min(gpuRatio, 9.99))})</span></span>}
             </>
           }
+        />
+        <Stat
+          id="gpu" icon={<IconGauge />} label="GPU (birim)" value={snap.effective.gpu + snap.demand.gpu > 0 ? `${num(snap.demand.gpu)} / ${num(snap.effective.gpu)}` : '—'}
+          tone={snap.demand.gpu <= 0 ? 'neutral' : gpuRatio > 1.001 ? 'danger' : gpuRatio > 0.9 ? 'warn' : 'good'}
+          status={snap.effective.gpu + snap.demand.gpu <= 0 ? 'GPU yok' : snap.demand.gpu <= 0 ? 'Boşta' : gpuRatio > 1.001 ? 'Yetersiz' : gpuRatio > 0.9 ? 'Sınıra yakın' : 'Yeterli'}
+          meter={{ value: gpuRatio, text: 'GPU kullanımı' }}
+          onClick={() => actions.open('contracts')}
+          tip={<>Yapay zekâ ve video işlerinin istediği GPU / çalışan GPU kapasiten. GPU, ekran kartı takılı sunuculardan gelir.</>}
         />
         <Stat
           id="temp" icon={<IconHeat />} label={hasRacks ? 'En sıcak raf' : 'Oda sıcaklığı'} value={temp(shownTemp)} tone={tempTone}

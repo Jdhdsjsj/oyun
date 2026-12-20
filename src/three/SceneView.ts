@@ -164,6 +164,8 @@ export class SceneView {
   private readonly pointLights: THREE.PointLight[] = [];
   private readonly netLines: THREE.LineSegments;
   private netSignature = '';
+  private readonly doorMesh: THREE.InstancedMesh;
+  private doors: { objId: number; base: THREE.Matrix4; w: number; h: number; d: number; angle: number }[] = [];
   private lightLevel = 1;
   private emergency = 0;
   private accent: number = COLORS.turquoise;
@@ -278,6 +280,13 @@ export class SceneView {
       this.pointLights.push(p);
     }
     this.buildPartitions();
+    // Raf kapakları: cam kapak, raf seçilince menteşesinden açılır.
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0xa8d8ff, transparent: true, opacity: 0.2, roughness: 0.08, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
+    this.doorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), doorMat, 96);
+    this.doorMesh.count = 0;
+    this.doorMesh.frustumCulled = false;
+    this.scene.add(this.doorMesh);
+    this.extraDisposables.push(this.doorMesh.geometry, doorMat);
     this.netLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: COLORS.blue, transparent: true, opacity: 0.6 }));
     this.netLines.frustumCulled = false;
     this.scene.add(this.netLines);
@@ -768,6 +777,13 @@ export class SceneView {
     }
     this.batch.end();
     this.netSignature = '';
+    const oldDoors = new Map(this.doors.map((d) => [d.objId, d.angle]));
+    this.doors = state.objects.filter((o) => OBJECTS[o.type].kind === 'rack').slice(0, 96).map((o) => {
+      const def = OBJECTS[o.type];
+      return { objId: o.id, base: objectMatrix(o), w: def.w - 0.14, h: def.height, d: def.d - 0.14, angle: oldDoors.get(o.id) ?? 0 };
+    });
+    this.doorMesh.count = this.doors.length;
+    this.updateDoors(1, true);
 
     this.ledMesh.count = this.leds.length;
     ledMatrices.forEach((m, i) => this.ledMesh.setMatrixAt(i, m));
@@ -785,6 +801,33 @@ export class SceneView {
   }
 
   /** Simülasyon adımıyla değişen görseller: zemin parıltıları, uyarı işaretleri, ısı haritası. */
+  /** Seçili rafın kapağı açılır, diğerleri kapanır. `force` ile bütün kapak matrisleri yeniden yazılır. */
+  private updateDoors(dt: number, force = false): void {
+    let changed = force;
+    for (let i = 0; i < this.doors.length; i++) {
+      const door = this.doors[i] as (typeof this.doors)[number];
+      const target = door.objId === this.selectedId ? 1.85 : 0;
+      const diff = target - door.angle;
+      if (!force && Math.abs(diff) < 0.002) continue;
+      door.angle = this.reducedMotion || Math.abs(diff) < 0.01 ? target : door.angle + diff * Math.min(1, dt * 7);
+      const pw = door.w - 0.05;
+      const ph = door.h - 0.13;
+      tmpMatrix.copy(door.base)
+        .multiply(tmpMatrix2.makeTranslation(-door.w / 2 + 0.025, 0.06 + ph / 2, door.d / 2 + 0.014))
+        .multiply(tmpMatrix2.makeRotationY(-door.angle))
+        .multiply(tmpMatrix2.makeTranslation(pw / 2, 0, 0))
+        .multiply(tmpMatrix2.makeScale(pw, ph, 0.016));
+      this.doorMesh.setMatrixAt(i, tmpMatrix);
+      changed = true;
+    }
+    if (changed) this.doorMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Test için: bir rafın kapak açısı (radyan). */
+  doorAngle(objId: number): number {
+    return this.doors.find((d) => d.objId === objId)?.angle ?? 0;
+  }
+
   /** Odaları ayıran cam bölmeler, kapı çerçeveleri, zemin renkleri ve oda tabelaları. */
   private buildPartitions(): void {
     const group = new THREE.Group();
@@ -801,22 +844,34 @@ export class SceneView {
     };
     const H = 2.7;
     for (const wall of WALLS) {
-      const x = wall.x - gw / 2;
-      const spans: [number, number][] = [[wall.z0, wall.door[0]], [wall.door[1], wall.z1]];
-      for (const [a, b] of spans) {
-        const len = b - a;
-        const zc = (a + b) / 2 - gd / 2;
-        add(glass, [0.04, H - 0.2, len], [x, 0.1 + (H - 0.2) / 2, zc]);
-        add(frame, [0.09, 0.1, len], [x, 0.05, zc]);
-        add(frame, [0.09, 0.08, len], [x, H, zc]);
-        for (let p = a; p <= b + 1e-6; p += len / Math.max(1, Math.round(len / 1.4))) add(frame, [0.07, H, 0.07], [x, H / 2, p - gd / 2]);
+      const fixed = wall.at - (wall.axis === 'x' ? gw : gd) / 2;
+      const shift = (wall.axis === 'x' ? gd : gw) / 2;
+      // Duvar boyunca uzanan bir parça: `along` orta nokta, `len` uzunluk, `thick` kalınlık.
+      const piece = (mat: THREE.Material, len: number, height: number, thick: number, along: number, y: number): void => {
+        if (wall.axis === 'x') add(mat, [thick, height, len], [fixed, y, along - shift]);
+        else add(mat, [len, height, thick], [along - shift, y, fixed]);
+      };
+      const doors = wall.doors.slice().sort((p, q) => p[0] - q[0]);
+      const spans: [number, number][] = [];
+      let start = wall.from;
+      for (const [d0, d1] of doors) { spans.push([start, d0]); start = d1; }
+      spans.push([start, wall.to]);
+      for (const [p0, p1] of spans) {
+        const len = p1 - p0;
+        if (len <= 0.01) continue;
+        const mid = (p0 + p1) / 2;
+        piece(glass, len, H - 0.2, 0.04, mid, 0.1 + (H - 0.2) / 2);
+        piece(frame, len, 0.1, 0.09, mid, 0.05);
+        piece(frame, len, 0.08, 0.09, mid, H);
+        const posts = Math.max(1, Math.round(len / 1.4));
+        for (let i = 0; i <= posts; i++) piece(frame, 0.07, H, 0.07, p0 + (len * i) / posts, H / 2);
       }
-      // Kapı çerçevesi
-      const d0 = wall.door[0] - gd / 2, d1 = wall.door[1] - gd / 2;
-      add(frame, [0.14, 2.25, 0.1], [x, 1.125, d0]);
-      add(frame, [0.14, 2.25, 0.1], [x, 1.125, d1]);
-      add(frame, [0.14, 0.14, d1 - d0 + 0.1], [x, 2.25, (d0 + d1) / 2]);
-      add(glass, [0.04, H - 2.32, d1 - d0], [x, 2.32 + (H - 2.32) / 2, (d0 + d1) / 2]);
+      for (const [d0, d1] of doors) {
+        piece(frame, 0.1, 2.25, 0.14, d0, 1.125);
+        piece(frame, 0.1, 2.25, 0.14, d1, 1.125);
+        piece(frame, d1 - d0 + 0.1, 0.14, 0.14, (d0 + d1) / 2, 2.25);
+        piece(glass, d1 - d0, H - 2.32, 0.04, (d0 + d1) / 2, 2.32 + (H - 2.32) / 2);
+      }
     }
     for (const room of ROOMS) {
       const w = room.x1 - room.x0 + 1, d = room.z1 - room.z0 + 1;
@@ -846,7 +901,7 @@ export class SceneView {
       const tex = keep(new THREE.CanvasTexture(canvas));
       tex.colorSpace = THREE.SRGBColorSpace;
       const sign = new THREE.Mesh(keep(new THREE.PlaneGeometry(2.4, 0.45)), keep(new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false })));
-      sign.position.set(cx, 2.75, room.z0 - gd / 2 + 0.03);
+      sign.position.set(cx, room.z0 === 0 ? 2.75 : 2.42, room.z0 - gd / 2 + 0.05);
       group.add(sign);
     }
     this.scene.add(group);
@@ -927,11 +982,13 @@ export class SceneView {
     const hw = (CONFIG.grid.w * 1) / 2 - r - 0.08;
     const hd = (CONFIG.grid.d * 1) / 2 - r - 0.08;
     if (x < -hw || x > hw || z < -hd || z > hd) return false;
-    // Odalar arası duvarlar: yalnızca kapı boşluğundan geçilir.
+    // Odalar arası duvarlar: yalnızca kapı boşluklarından geçilir.
     for (const wall of WALLS) {
-      const wx = wall.x - CONFIG.grid.w / 2;
-      const zc = z + CONFIG.grid.d / 2;
-      if (Math.abs(x - wx) < r + 0.05 && zc > wall.z0 - r && zc < wall.z1 + r && !(zc > wall.door[0] + r && zc < wall.door[1] - r)) return false;
+      const perp = wall.axis === 'x' ? x - (wall.at - CONFIG.grid.w / 2) : z - (wall.at - CONFIG.grid.d / 2);
+      if (Math.abs(perp) >= r + 0.05) continue;
+      const along = wall.axis === 'x' ? z + CONFIG.grid.d / 2 : x + CONFIG.grid.w / 2;
+      if (along <= wall.from - r || along >= wall.to + r) continue;
+      if (!wall.doors.some(([d0, d1]) => along > d0 + r && along < d1 - r)) return false;
     }
     for (const obj of this.state?.objects ?? []) {
       if (OBJECTS[obj.type].kind === 'decor') continue; // Kablo kanalının üstünden geçilir.
@@ -1252,6 +1309,7 @@ export class SceneView {
     this.time += dt;
     if (this.walk.on) this.stepWalk(dt);
     else this.controls.update();
+    this.updateDoors(dt);
     if (this.pointerDirty) this.updateHover();
 
     const snap = this.snap;

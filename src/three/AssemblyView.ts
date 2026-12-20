@@ -1,0 +1,300 @@
+/**
+ * Sunucu montaj görünümü: açık bir kasanın 3D modeli. Parçalar yuvalarında görünür;
+ * boş bir bellek / disk / ekran kartı yuvasına tıklanınca parça takılır, dolu yuvaya tıklanınca sökülür.
+ * Kendi küçük sahnesi ve çizicisi vardır; oyun durumuna dokunmaz, yalnızca tıklanan yuvayı bildirir.
+ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { BOARDS, CHASSIS, COOLINGS, CPUS, DRIVES, PSUS, type BuildParts } from '../sim/catalog';
+
+export type SlotKind = 'ram' | 'drive' | 'gpu';
+
+interface SlotData {
+  kind: SlotKind;
+  index: number;
+  filled: boolean;
+}
+
+const C = {
+  metal: 0x6b7d99, metalDark: 0x33405a, pcb: 0x2a7358, socket: 0x8d99ae, ram: 0x5be38c, ssd: 0x5aaaff, hdd: 0xb8c4d6,
+  gpu: 0x2a3446, gpuGlow: 0x3fe0d0, psu: 0x3a475c, sink: 0xaab6c8, empty: 0x9fd4ff, hover: 0xffffff, liquid: 0x4da3ff,
+};
+
+export class AssemblyView {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+  private readonly controls: OrbitControls;
+  private readonly group = new THREE.Group();
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
+  private readonly box = new THREE.BoxGeometry(1, 1, 1);
+  private readonly cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 20);
+  private readonly materials = new Map<string, THREE.Material>();
+  private slots: THREE.Mesh[] = [];
+  private drops: { mesh: THREE.Object3D; y: number; start: number }[] = [];
+  private hovered: THREE.Mesh | null = null;
+  private previous: { ram: number; drive: number; gpu: number } | null = null;
+  private raf = 0;
+  private disposed = false;
+  private down: { x: number; y: number } | null = null;
+  private readonly reducedMotion: boolean;
+  private readonly cleanups: (() => void)[] = [];
+
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly onSlot: (kind: SlotKind, index: number, filled: boolean) => void) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.scene.add(this.group);
+    this.scene.add(new THREE.HemisphereLight(0xeef4ff, 0x2a3850, 2.6));
+    const key = new THREE.DirectionalLight(0xffffff, 3.2);
+    key.position.set(-4, 9, 6);
+    this.scene.add(key);
+    this.camera.position.set(-4.3, 5.7, 7.2);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enablePan = false;
+    this.controls.enableDamping = !this.reducedMotion;
+    this.controls.minDistance = 3.5;
+    this.controls.maxDistance = 20;
+    this.controls.maxPolarAngle = 1.5;
+    this.controls.target.set(0, 0.1, 0.35);
+
+    const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void): void => {
+      canvas.addEventListener(type, fn as EventListener);
+      this.cleanups.push(() => canvas.removeEventListener(type, fn as EventListener));
+    };
+    on('pointermove', (e) => this.setHover(this.pick(e.clientX, e.clientY)));
+    on('pointerleave', () => this.setHover(null));
+    on('pointerdown', (e) => { this.down = { x: e.clientX, y: e.clientY }; });
+    on('pointerup', (e) => {
+      const d = this.down;
+      this.down = null;
+      if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return; // Sürükleme = döndürme.
+      const hit = this.pick(e.clientX, e.clientY);
+      if (hit) {
+        const data = hit.userData as SlotData;
+        this.onSlot(data.kind, data.index, data.filled);
+      }
+    });
+    const observer = new ResizeObserver(() => this.resize());
+    observer.observe(canvas);
+    this.cleanups.push(() => observer.disconnect());
+    this.resize();
+    const loop = (): void => {
+      if (this.disposed) return;
+      this.raf = requestAnimationFrame(loop);
+      this.render();
+    };
+    loop();
+  }
+
+  private mat(key: string, color: number, opts: { opacity?: number; emissive?: number; metal?: number; rough?: number } = {}): THREE.Material {
+    let m = this.materials.get(key);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({
+        color, roughness: opts.rough ?? 0.55, metalness: opts.metal ?? 0.35, transparent: opts.opacity !== undefined, opacity: opts.opacity ?? 1,
+        emissive: opts.emissive ?? 0x000000, emissiveIntensity: opts.emissive !== undefined ? 0.9 : 0, depthWrite: opts.opacity === undefined,
+      });
+      this.materials.set(key, m);
+    }
+    return m;
+  }
+
+  private add(geo: THREE.BufferGeometry, material: THREE.Material, size: [number, number, number], pos: [number, number, number]): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.scale.set(...size);
+    mesh.position.set(...pos);
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /** Yuvayı (boş ya da dolu) tıklanabilir olarak ekler; yeni takılan parça yukarıdan yerine iner. */
+  private slot(kind: SlotKind, index: number, filled: boolean, material: THREE.Material, size: [number, number, number], pos: [number, number, number], isNew: boolean): THREE.Mesh {
+    const mesh = this.add(this.box, material.clone(), size, pos);
+    mesh.userData = { kind, index, filled } satisfies SlotData;
+    this.slots.push(mesh);
+    if (isNew && !this.reducedMotion) {
+      this.drops.push({ mesh, y: pos[1], start: performance.now() });
+      mesh.position.y = pos[1] + 1.6;
+    }
+    return mesh;
+  }
+
+  /** Kasayı verilen yapılandırmaya göre yeniden kurar. */
+  setBuild(build: BuildParts): void {
+    for (const child of this.group.children) {
+      const m = (child as THREE.Mesh).material;
+      if (this.slots.includes(child as THREE.Mesh) && m instanceof THREE.Material) m.dispose();
+    }
+    this.group.clear();
+    this.slots = [];
+    this.drops = [];
+    this.hovered = null;
+    const chassis = CHASSIS.find((c) => c.id === build.chassis) ?? CHASSIS[0];
+    const board = BOARDS.find((b) => b.id === build.board) ?? BOARDS[0];
+    if (!chassis || !board) return;
+    const prev = this.previous;
+    this.previous = { ram: build.ramCount, drive: build.driveCount, gpu: build.gpuCount };
+    const W = 4.6, D = 6.8, H = 0.42 + chassis.slots * 0.3;
+    const metal = this.mat('metal', C.metal, { metal: 0.7, rough: 0.4 });
+    const dark = this.mat('dark', C.metalDark, { metal: 0.5 });
+    // Kasa: taban, yan duvarlar, arka duvar, alçak ön yüz (üstü açık)
+    this.add(this.box, dark, [W, 0.06, D], [0, 0.03, 0]);
+    this.add(this.box, metal, [0.06, H, D], [-W / 2, H / 2, 0]);
+    this.add(this.box, metal, [0.06, H, D], [W / 2, H / 2, 0]);
+    this.add(this.box, metal, [W, H, 0.06], [0, H / 2, -D / 2]);
+    this.add(this.box, metal, [W, 0.14, 0.08], [0, 0.07, D / 2]);
+    // Raf kulakları
+    this.add(this.box, metal, [0.34, H, 0.05], [-W / 2 - 0.17, H / 2, D / 2]);
+    this.add(this.box, metal, [0.34, H, 0.05], [W / 2 + 0.17, H / 2, D / 2]);
+    // Anakart
+    this.add(this.box, this.mat('pcb', C.pcb, { rough: 0.8, metal: 0.1 }), [3.0, 0.04, 3.6], [-0.55, 0.09, -1.0]);
+    // İşlemci: soket + soğutucu (hava: kanatlı blok, sıvı: pompa ve hortumlar)
+    const cpu = CPUS.find((c) => c.id === build.cpu);
+    const cooling = COOLINGS.find((c) => c.id === build.cooling);
+    this.add(this.box, this.mat('socket', C.socket, { metal: 0.8, rough: 0.3 }), [0.9, 0.05, 0.9], [-0.55, 0.14, -1.0]);
+    if (cooling && /liq/.test(cooling.id)) {
+      const liquid = this.mat('liquid', C.liquid, { emissive: 0x123a66 });
+      this.add(this.cyl, dark, [0.8, 0.22, 0.8], [-0.55, 0.28, -1.0]);
+      this.add(this.box, liquid, [0.08, 0.08, 2.2], [-0.4, 0.42, -2.1]);
+      this.add(this.box, liquid, [0.08, 0.08, 2.2], [-0.7, 0.42, -2.1]);
+      this.add(this.box, this.mat('sink', C.sink, { metal: 0.8, rough: 0.35 }), [2.2, Math.min(H - 0.12, 0.5), 0.3], [-0.55, 0.1 + Math.min(H - 0.12, 0.5) / 2, -3.1]);
+    } else {
+      const sink = this.mat('sink', C.sink, { metal: 0.8, rough: 0.35 });
+      const fins = 7;
+      const sh = Math.min(H - 0.2, 0.26 + (cpu ? Math.min(0.5, cpu.cores / 128) : 0.1));
+      for (let i = 0; i < fins; i++) this.add(this.box, sink, [0.07, sh, 0.95], [-0.55 - 0.42 + (i * 0.84) / (fins - 1), 0.17 + sh / 2, -1.0]);
+    }
+    // Kasa fanları (ek hava soğutmasında bir sıra daha)
+    const fanRows = cooling && /fan/.test(cooling.id) ? 2 : 1;
+    for (let row = 0; row < fanRows; row++) {
+      for (let i = 0; i < 4; i++) this.add(this.box, dark, [0.7, Math.min(H - 0.1, 0.62), 0.2], [-1.65 + i * 0.75, 0.06 + Math.min(H - 0.1, 0.62) / 2, 1.25 + row * 0.3]);
+    }
+    // Bellek yuvaları: işlemcinin iki yanında iki sıra
+    const ramMat = this.mat('ram', C.ram, { emissive: 0x0f3a22 });
+    const empty = this.mat('empty', C.empty, { opacity: 0.3 });
+    for (let i = 0; i < board.ramSlots; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const k = Math.floor(i / 2);
+      const x = -0.55 + side * (0.62 + k * 0.13);
+      const filled = i < build.ramCount;
+      const h = filled ? 0.34 : 0.07;
+      this.slot('ram', i, filled, filled ? ramMat : empty, [0.07, h, 1.5], [x, 0.12 + h / 2, -1.0], filled && !!prev && i >= prev.ram);
+    }
+    // Disk yuvaları: ön sıra
+    const drive = DRIVES.find((d) => d.id === build.drive);
+    const driveMat = this.mat(drive?.kind === 'hdd' ? 'hdd' : 'ssd', drive?.kind === 'hdd' ? C.hdd : C.ssd, { metal: 0.5 });
+    const cols = Math.min(chassis.driveBays, 12);
+    const rows = Math.ceil(chassis.driveBays / cols);
+    const bw = (W - 0.5) / cols;
+    for (let i = 0; i < chassis.driveBays; i++) {
+      const cx = -W / 2 + 0.25 + bw * ((i % cols) + 0.5);
+      const row = Math.floor(i / cols);
+      const filled = i < build.driveCount;
+      const bh = Math.min(0.24, (H - 0.14) / rows - 0.03);
+      this.slot('drive', i, filled, filled ? driveMat : empty, [bw - 0.06, bh, 0.9], [cx, 0.1 + bh / 2 + row * (bh + 0.03), D / 2 - 0.6], filled && !!prev && i >= prev.drive);
+    }
+    // Ekran kartı yuvaları: sağ arka
+    const gpuMat = this.mat('gpu', C.gpu, { metal: 0.6 });
+    for (let i = 0; i < chassis.gpuBays; i++) {
+      const filled = i < build.gpuCount && build.gpu !== null;
+      const gx = 1.45 + (i % 2) * 0.46;
+      const gz = -1.9 + Math.floor(i / 2) * 1.75;
+      const gh = filled ? Math.min(H - 0.14, 0.72) : 0.07;
+      const mesh = this.slot('gpu', i, filled, filled ? gpuMat : empty, [0.34, gh, 1.6], [gx, 0.1 + gh / 2, gz], filled && !!prev && i >= prev.gpu);
+      if (filled) {
+        const strip = new THREE.Mesh(this.box, this.mat('gpuGlow', C.gpuGlow, { emissive: C.gpuGlow }));
+        strip.scale.set(1.04, 0.08, 0.9);
+        strip.position.set(0, 0.42, 0);
+        mesh.add(strip);
+      }
+    }
+    // Güç kaynağı: arka sol; yedekliyse iki modül
+    const psu = PSUS.find((p) => p.id === build.psu);
+    const psuMat = this.mat('psu', C.psu, { metal: 0.6 });
+    const ph = Math.min(H - 0.12, 0.5);
+    const modules = psu?.redundant ? 2 : 1;
+    for (let i = 0; i < modules; i++) this.add(this.box, psuMat, [0.62, ph, 1.5], [-W / 2 + 0.45 + i * 0.68, 0.08 + ph / 2, -D / 2 + 0.85]);
+    this.group.position.y = -H / 2;
+  }
+
+  private pick(clientX: number, clientY: number): THREE.Mesh | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hit = this.raycaster.intersectObjects(this.slots, false)[0];
+    return hit ? (hit.object as THREE.Mesh) : null;
+  }
+
+  private setHover(mesh: THREE.Mesh | null): void {
+    if (mesh === this.hovered) return;
+    const tint = (m: THREE.Mesh | null, on: boolean): void => {
+      const material = m?.material;
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.emissive.setHex(on ? 0x2a6a66 : (m?.userData as SlotData).filled && (m?.userData as SlotData).kind === 'ram' ? 0x0f3a22 : 0x000000);
+        material.emissiveIntensity = on ? 1 : (m?.userData as SlotData).filled && (m?.userData as SlotData).kind === 'ram' ? 0.9 : 0;
+      }
+    };
+    tint(this.hovered, false);
+    this.hovered = mesh;
+    tint(mesh, true);
+    this.canvas.style.cursor = mesh ? 'pointer' : 'grab';
+  }
+
+  private resize(): void {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private render(): void {
+    const now = performance.now();
+    if (this.drops.length > 0) {
+      this.drops = this.drops.filter((d) => {
+        const t = Math.min(1, (now - d.start) / 260);
+        d.mesh.position.y = d.y + 1.6 * (1 - t) * (1 - t);
+        return t < 1;
+      });
+    }
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Test için: bir yuvanın ekrandaki konumu. */
+  slotClient(kind: SlotKind, index: number): { x: number; y: number } | null {
+    const mesh = this.slots.find((m) => (m.userData as SlotData).kind === kind && (m.userData as SlotData).index === index);
+    if (!mesh) return null;
+    this.scene.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld(true);
+    const p = mesh.getWorldPosition(new THREE.Vector3());
+    p.y += mesh.scale.y / 2;
+    p.project(this.camera);
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+  }
+
+  /** Test için: yuva sayıları. */
+  info(): { ram: [number, number]; drive: [number, number]; gpu: [number, number]; meshes: number } {
+    const count = (kind: SlotKind): [number, number] => {
+      const all = this.slots.filter((m) => (m.userData as SlotData).kind === kind);
+      return [all.filter((m) => (m.userData as SlotData).filled).length, all.length];
+    };
+    return { ram: count('ram'), drive: count('drive'), gpu: count('gpu'), meshes: this.group.children.length };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    for (const fn of this.cleanups) fn();
+    this.controls.dispose();
+    for (const m of this.slots) if (m.material instanceof THREE.Material) m.material.dispose();
+    for (const m of this.materials.values()) m.dispose();
+    this.box.dispose();
+    this.cyl.dispose();
+    this.renderer.dispose();
+  }
+}

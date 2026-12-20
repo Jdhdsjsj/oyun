@@ -1,5 +1,6 @@
 /** Sunucu seçimi (hazır ve kayıtlı şablonlar) ve parça parça sunucu toplama penceresi. */
-import { useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { AssemblyView, type SlotKind } from '../three/AssemblyView';
 import {
   BOARDS, CATALOG_DISCLAIMER, CHASSIS, COOLINGS, CPUS, DRIVES, GPUS, PREBUILT, PSUS, RAMS, SOCKET_LABEL, partName,
   findBoard, findChassis, type BuildParts,
@@ -115,12 +116,47 @@ function Count({ label, value, max, onChange }: { label: string; value: number; 
   );
 }
 
-interface BuilderProps { state: GameState; rackId: number | null; actions: UiActions; onClose: () => void }
+interface BuilderProps {
+  state: GameState; rackId: number | null; actions: UiActions; onClose: () => void;
+  /** Var olan bir sunucu inceleniyorsa onun yapılandırması ve adı. */
+  initial?: { build: BuildParts; name: string } | null;
+}
 
 /** Sunucu yapılandırıcı: uyumsuz parçalar nedeniyle birlikte gösterilir, toplamlar anında güncellenir. */
-export function BuilderModal({ state, rackId, actions, onClose }: BuilderProps): ReactElement {
-  const [build, setBuild] = useState<BuildParts>(() => defaultBuild());
-  const [name, setName] = useState('Özel Sunucu');
+export function BuilderModal({ state, rackId, actions, onClose, initial = null }: BuilderProps): ReactElement {
+  const [build, setBuild] = useState<BuildParts>(() => (initial ? { ...initial.build } : defaultBuild()));
+  const [name, setName] = useState(initial ? initial.name : 'Özel Sunucu');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewRef = useRef<AssemblyView | null>(null);
+  const [no3d, setNo3d] = useState(false);
+  // 3D kasada bir yuvaya tıklanınca parça takılır ya da sökülür.
+  const onSlot = useCallback((kind: SlotKind, _index: number, filled: boolean) => {
+    setBuild((b: BuildParts) => {
+      if (kind === 'ram') return { ...b, ramCount: Math.max(1, b.ramCount + (filled ? -1 : 1)) };
+      if (kind === 'drive') return { ...b, driveCount: Math.max(1, b.driveCount + (filled ? -1 : 1)) };
+      const count = Math.max(0, b.gpuCount + (filled ? -1 : 1));
+      return { ...b, gpuCount: count, gpu: count === 0 ? null : b.gpu ?? GPUS[0]?.id ?? null };
+    });
+  }, []);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    let view: AssemblyView;
+    try {
+      view = new AssemblyView(canvas, onSlot);
+    } catch {
+      setNo3d(true);
+      return undefined;
+    }
+    viewRef.current = view;
+    (window as unknown as Record<string, unknown>).__assembly = view;
+    return () => {
+      viewRef.current = null;
+      delete (window as unknown as Record<string, unknown>).__assembly;
+      view.dispose();
+    };
+  }, [onSlot]);
+  useEffect(() => { viewRef.current?.setBuild(build); }, [build, no3d]);
   const real = state.settings.realNames;
   const set = (patch: Partial<BuildParts>): void => setBuild((b: BuildParts) => ({ ...b, ...patch }));
   const label = name.trim() || 'Özel Sunucu';
@@ -135,7 +171,7 @@ export function BuilderModal({ state, rackId, actions, onClose }: BuilderProps):
 
   return (
     <Modal
-      title="Sunucu topla" onClose={onClose} size="lg"
+      title={initial ? `Sunucuyu incele: ${initial.name}` : 'Sunucu topla'} onClose={onClose} size="lg"
       footer={(
         <>
           <button type="button" className="btn" data-action="save-template" aria-disabled={!result.ok} title={result.ok ? 'Bu yapılandırmayı sonra tek tıkla takmak için kaydet.' : 'Önce uyumsuzlukları gider.'} onClick={() => { if (result.ok) actions.saveTemplate(label, build); }}>
@@ -173,7 +209,15 @@ export function BuilderModal({ state, rackId, actions, onClose }: BuilderProps):
         </div>
 
         <div className="builder-side">
-          <div className="chassis-view" aria-hidden="true" data-slots={chassis?.slots ?? 1}>
+          {!no3d && (
+            <div className="assembly">
+              <canvas ref={canvasRef} className="assembly-canvas" data-assembly aria-label="Açık sunucu kasasının 3D görünümü. Boş yuvaya tıkla: parça takılır. Dolu yuvaya tıkla: sökülür." />
+              <p className="assembly-hint">Boş bellek, disk ya da ekran kartı yuvasına tıkla: parça takılır. Dolu yuvaya tıkla: sökülür. Sürükle: kasayı döndür.</p>
+            </div>
+          )}
+          {no3d && (
+            <>
+              <div className="chassis-view" aria-hidden="true" data-slots={chassis?.slots ?? 1}>
             <div className="cv-row cv-drives">{Array.from({ length: chassis?.driveBays ?? 0 }, (_, i) => <i key={i} className={i < build.driveCount ? 'on' : ''} />)}</div>
             <div className="cv-row cv-board">
               <span className="cv-cpu">{CPUS.find((c) => c.id === build.cpu)?.cores ?? 0}ç</span>
@@ -182,6 +226,9 @@ export function BuilderModal({ state, rackId, actions, onClose }: BuilderProps):
             <div className="cv-row cv-gpus">{Array.from({ length: chassis?.gpuBays ?? 0 }, (_, i) => <i key={i} className={i < build.gpuCount ? 'on' : ''} />)}</div>
             <div className="cv-row cv-psu"><b className={PSUS.find((p) => p.id === build.psu)?.redundant ? 'dual' : ''} /></div>
           </div>
+              <p className="note">3D görünüm bu cihazda açılamadı; parçaları soldaki alanlardan seç.</p>
+            </>
+          )}
           <dl className="rows totals" data-build-ok={result.ok ? '1' : '0'}>
             <div className="row"><dt>İşlem</dt><dd>{result.spec.cpu} çekirdek</dd></div>
             <div className="row"><dt>GPU</dt><dd>{result.spec.gpu} birim</dd></div>

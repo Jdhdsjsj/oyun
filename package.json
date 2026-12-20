@@ -1,7 +1,7 @@
 {
   "name": "servercore",
   "productName": "SERVERCORE",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "SERVERCORE — 3D veri merkezi kurma ve yönetme simülatörü",
   "author": "SERVERCORE",

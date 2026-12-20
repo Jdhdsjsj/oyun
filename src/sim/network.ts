@@ -50,7 +50,17 @@ export function networkSummary(objects: readonly PlacedObject[], net: NetState):
   const links: Record<number, number | null> = {};
   const unconnected: number[] = [];
   const racks = objects.filter(isRack).slice().sort((a, b) => a.id - b.id);
+  // Önce oyuncunun elle bağladığı raflar yerleşir; seçilen anahtar yoksa ya da doluysa raf otomatik bağlanır.
+  const manual = new Set<number>();
   for (const rack of racks) {
+    const sw = rack.uplink !== undefined ? switches.find((x) => x.id === rack.uplink) : undefined;
+    if (!sw || sw.used >= sw.ports) continue;
+    sw.used++;
+    links[rack.id] = sw.id;
+    manual.add(rack.id);
+  }
+  for (const rack of racks) {
+    if (manual.has(rack.id)) continue;
     const c = center(rack);
     let best: (typeof switches)[number] | null = null;
     let bestDist = Infinity;

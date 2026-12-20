@@ -1,6 +1,6 @@
 /** Ağ, arıza araştırma, şirket ve tesis yönetimi pencereleri. */
 import { useState, type ReactElement } from 'react';
-import { ISP_PLANS } from '../sim/catalog';
+import { ISP_PLANS, objectDisplayName } from '../sim/catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS, companyHex } from '../sim/company';
 import { CONFIG, OBJECTS, STAFF, STAFF_ROLES } from '../sim/config';
 import { usedSlots } from '../sim/capacity';
@@ -48,7 +48,7 @@ export function NetworkModal({ state, snap, actions, onClose }: Props): ReactEle
                 const obj = state.objects.find((o) => o.id === sw.id);
                 return (
                   <li key={sw.id} className="line">
-                    <button type="button" className="linkish" onClick={() => { actions.select(sw.id); onClose(); }}>{obj ? objectLabel(obj) : 'Anahtar'}</button>
+                    <button type="button" className="linkish" onClick={() => { actions.select(sw.id); onClose(); }}>{obj ? objectLabel(obj).replace(OBJECTS[obj.type].name, objectDisplayName(obj.type, OBJECTS[obj.type].name, state.settings.realNames)) : 'Anahtar'}</button>
                     <span>{sw.used} / {sw.ports} giriş · {num(sw.mbps)} Mbps{obj && !obj.enabled ? ' · kapalı' : ''}</span>
                   </li>
                 );
@@ -313,7 +313,7 @@ export function FacilityModal({ state, snap, actions, onClose }: Props): ReactEl
         <div><small>Etkin uyarı</small><strong data-alerts>{snap.alertCount} · {state.incidents.length} arıza{busy > 0 ? ` (${busy} teknisyende)` : ''}</strong></div>
       </div>
       <h3 className="sub">Ekip</h3>
-      <p className="note">Çalışanlar isteğe bağlıdır: işe alırsan o işi senin yerine yapar ve her gün maaş alır. İstediğin an çıkarabilirsin.{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''}</p>
+      <p className="note">Çalışanlar isteğe bağlıdır: işe alırsan o işi senin yerine yapar ve her gün maaş alır. İstediğin an çıkarabilirsin. Her çalışana operasyon odasında bir Çalışma Masası gerekir (masa {state.objects.filter((o) => o.type === 'desk').length}, ekip {state.staff.length}).{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''}</p>
       <ul className="plans staff">
         {STAFF_ROLES.map((role) => {
           const def = STAFF[role];
@@ -363,6 +363,9 @@ export function FacilityModal({ state, snap, actions, onClose }: Props): ReactEl
                     <td>
                       <button type="button" className="btn btn-xs" data-bulk-fill={rack.id} disabled={usedSlots(rack) >= slots} onClick={() => actions.fillRack(rack.id, tpl)}>Doldur</button>
                       <button type="button" className="btn btn-xs" disabled={rack.servers.length === 0} onClick={() => actions.setRackPower(rack.id, !anyOn)}><IconPower /> {anyOn ? 'Kapat' : 'Aç'}</button>
+                      {state.staff.includes('teknisyen') && (
+                        <button type="button" className={`btn btn-xs${state.techRackId === rack.id ? ' is-on' : ''}`} aria-pressed={state.techRackId === rack.id} data-tech-rack={rack.id} onClick={() => actions.assignTechnician(state.techRackId === rack.id ? null : rack.id)}><IconWrench /> {state.techRackId === rack.id ? 'Teknisyen burada' : 'Teknisyeni ata'}</button>
+                      )}
                     </td>
                   </tr>
                 );

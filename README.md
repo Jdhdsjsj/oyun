@@ -37,19 +37,25 @@ npm run dist:win     # Windows'ta: release/ klasörüne taşınabilir EXE üreti
 5. **İş al.** Sözleşmeler (`C`) ekranında her iş türü farklı kaynak ister; tablo neyin eksik olduğunu gösterir.
 6. **Zamanı başlat.** `Boşluk` duraklatır/başlatır, `1` `2` `3` hızı değiştirir.
 
-Diğer kısayollar: `G` ızgara, `H` ısı haritası, `V` tesiste yürü / yönetim kamerası, `T` tesis yönetimi, `F` finans, `M` menü, `Esc` vazgeç.
+Diğer kısayollar: `G` ızgara, `H` ısı haritası, `V` tesiste yürü / yönetim kamerası, `T` tesis yönetimi ve ekip, `F` finans, `M` menü, `Esc` vazgeç.
 Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılır, `Shift` hızlandırır.
 
 ### Öne çıkan sistemler
 
-- **Odalar:** Sunucu odası (raf, soğutucu, ağ anahtarı) ve enerji odası (güç ünitesi, UPS, jeneratör); aralarında kapılı cam bölme.
+- **Odalar:** Sunucu odası (raf, soğutucu, ağ anahtarı), enerji odası (güç ünitesi, UPS, jeneratör) ve operasyon odası (çalışan masaları). Kapılı cam bölmelerle ayrılır; duvarlar ısıyı da ayırır.
 - **Taşıma:** Seçili nesnede "Taşı" — nesne içindekilerle birlikte, ücretsiz olarak yeni yerine gider.
-- **Sunucu toplama ve şablonlar:** kasa, anakart, işlemci, bellek, disk, ekran kartı, güç kaynağı, ek soğutma; kaydedilen şablonla "Rafı doldur".
+- **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde açık kasa 3D görünür; boş bellek / disk / ekran kartı yuvasına tıklayınca parça takılır, dolu yuvaya tıklayınca sökülür. Takılı bir sunucunun kasası "Kasayı incele" ile açılır. Raf seçilince cam kapağı açılır.
+- **Şablonlar ve toplu kurulum:** kaydedilen şablonla "Rafı doldur".
 - **Beş iş türü:** web, yapay zekâ, oyun sunucusu, video, bulut yedekleme; her birinin güvenilirlik düzeyi var.
-- **Ağ, güç, soğutma:** internet tarifeleri, anahtar girişleri; şebeke kesintileri, UPS ve jeneratör; ısı haritası.
+- **Ağ:** internet tarifeleri, anahtar girişleri; raf kendiliğinden en yakın anahtara bağlanır ya da kablosunu elle istediğin anahtara takarsın.
+- **Güç ve soğutma:** şebeke kesintileri, UPS ve jeneratör; ısı haritası.
 - **Arıza araştırma:** disk / fan / güç kaynağı önce belirti verir; üç yardım seviyesi; parçayı kendin değiştir ya da teknisyen çağır.
 - **Hikâyeli görevler:** hazırlık süresi olan özel etkinlikler; sonuç kapasiteye ve kesintisizliğe bağlı.
-- **Ekip (isteğe bağlı):** Satış Temsilcisi kapasiteye sığan teklifleri kendiliğinden imzalar, sığmayanı imzalamaz; Bakım Teknisyeni arızalara çağrı ücreti olmadan müdahale eder.
+- **Ekip (isteğe bağlı, her çalışana bir masa gerekir):**
+  - Satış Temsilcisi — kapasiteye sığan teklifleri kendiliğinden imzalar, sığmayanı imzalamaz.
+  - Bakım Teknisyeni — arızalara çağrı ücreti olmadan müdahale eder; bir rafa atanırsa o raf yarı hızda yıpranır.
+  - Müşteri Temsilcisi — memnuniyet daha yavaş düşer, daha hızlı toparlanır.
+  - Enerji Mühendisi — elektrik faturası %12 düşer.
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
 
 ## Kayıt uyumluluğu
@@ -73,14 +79,18 @@ tools/        Test koşucusu, tarayıcı içi uçtan uca test, denge aracı
 
 `tools/e2e.mjs` tarayıcı içi uçtan uca testtir; Playwright ve Chrome ister, `npm install` ile gelmez (isteğe bağlı: `npm i -D playwright`, sonra `PLAYWRIGHT_FROM=./node_modules/ CHROME=<chrome yolu> node tools/e2e.mjs`). `tools/build.mjs` ağ erişimi olmayan ortamlar için esbuild ile yedek derleme betiğidir.
 
+## Otomatik deneme
+
+Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme (dosyanın kullanıcı veri klasörüne yazılması), yükleme ve pencerenin kapanması. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz.
+
 ## Bilinen sınırlar
 
-- Rafın kapağını açıp parçaları 3D olarak elle takma henüz yok; sunucu toplama şimdilik pencere üzerinden yapılır.
-- Odaların ısısı ortak hesaplanır; duvarlar ısıyı ayırmaz.
+- 3D montajda bellek, disk ve ekran kartı yuvalara tıklanarak takılır; kasa, anakart, işlemci, güç kaynağı ve ek soğutma listeden seçilir (3D görünüm seçimi anında gösterir).
+- Enerji ve operasyon odasındaki cihazlar ısı üretmez; ısı yalnızca sunucu odasında oluşur.
 - Ortam sesi isteğe bağlıdır ve varsayılan olarak kapalıdır.
 
 ## Donanım adları hakkında
 
-Parça kataloğunda gerçek ürün ailelerinin adları kullanılabilir (Menü'den kurgusal adlara geçilebilir). Fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Logo ve ürün görseli kullanılmaz. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur. Oyunun ticari olarak yayımlanması düşünülürse marka kullanımı ayrıca hukuki incelemeden geçirilmelidir.
+Parça kataloğunda ve ağ anahtarlarında gerçek ürün ailelerinin adları kullanılabilir (Menü'den kurgusal adlara geçilebilir). Fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Logo ve ürün görseli kullanılmaz. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur. Oyunun ticari olarak yayımlanması düşünülürse marka kullanımı ayrıca hukuki incelemeden geçirilmelidir.
 
 Yazı tipi: Fira Sans (SIL Open Font License; `src/fonts/OFL.txt`).

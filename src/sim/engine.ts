@@ -3,7 +3,7 @@
  * Buradaki her şey saf fonksiyondur: aynı durum → aynı sonuç. Çizim ve arayüz bu dosyayı bilmez.
  */
 import { findIsp } from './catalog';
-import { CONFIG, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole } from './config';
+import { CONFIG, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS } from './config';
 import {
   contractService, demandOf, effectiveCapacity, installedCapacity, isRack, isRunning, nominalCapacity, serviceInfo,
   usedSlots, utilization, RESOURCE_LABEL, type ResourceKey, type ResourceRatios, addResources, previewService } from './capacity';
@@ -90,6 +90,11 @@ export function staffOf(state: Pick<GameState, 'staff'>): StaffRole[] {
 
 export function hasStaff(state: Pick<GameState, 'staff'>, role: StaffRole): boolean {
   return staffOf(state).includes(role);
+}
+
+/** Şebeke elektriğinin birim fiyatı; enerji mühendisi faturayı düşürür. */
+export function electricityPrice(state: Pick<GameState, 'staff'>): number {
+  return CONFIG.economy.electricityPrice * (hasStaff(state, 'enerji') ? STAFF_EFFECTS.electricityFactor : 1);
 }
 
 /** Teknisyenin arızayı giderme süresi: kadrolu bakım teknisyeni iki kat hızlıdır. */
@@ -213,6 +218,7 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     net: { plan: null, legacyUplink: false },
     settings: { hintLevel: 0, autoTechnician: false, realNames: true },
     staff: [],
+    techRackId: null,
   };
 }
 
@@ -309,7 +315,7 @@ export function computeSnapshot(state: GameState): Snapshot {
   }
   const missionService = state.mission ? contractService(state.mission.req, service.ratios) : 1;
   const avgService = incomeFull > 0 ? clamp(dailyIncome / incomeFull, 0, 1) : missionActive ? missionService : 1;
-  const dailyElectricity = power.gridKw * 24 * CONFIG.economy.electricityPrice;
+  const dailyElectricity = power.gridKw * 24 * electricityPrice(state);
   const maintenance = dailyMaintenance(objects);
   const dailyFacility = CONFIG.economy.facilityFeePerDay;
   const dailyInternet = safe(findIsp(state.net.plan)?.dailyCost);
@@ -464,7 +470,7 @@ export function stepTick(prev: GameState): StepResult {
   const hasDemand = snap.demand.cpu + snap.demand.gpu + snap.demand.ram + snap.demand.storage + snap.demand.net > 0;
 
   // 1) Sıcaklık: ısı ve soğutma kaynaklarından hedefi bul, ona doğru yaklaş.
-  const target = targetTemperatures(snap.heatSources, snap.coolSources);
+  const target = targetTemperatures(snap.heatSources, snap.coolSources, CONFIG.grid, ROOM_MAP);
   state.temps = relaxTemperatures(state.temps, target, tick);
 
   // 2) Sağlık: sıcak rafta çalışan sunucular yıpranır; parçalar zamanla eskir.
@@ -488,7 +494,8 @@ export function stepTick(prev: GameState): StepResult {
       for (const part of PART_KINDS) {
         const before = safe(s.parts[part], 100);
         if (before <= 0) continue;
-        const after = clamp(before - wearPerTick(s, part, snap.load, temp), 0, 100);
+        const care = hasStaff(state, 'teknisyen') && state.techRackId === obj.id ? STAFF_EFFECTS.assignedWearFactor : 1;
+        const after = clamp(before - wearPerTick(s, part, snap.load, temp) * care, 0, 100);
         s.parts[part] = after;
         const warn = CONFIG.faults.warnBelow;
         const existing = state.incidents.find((i) => i.serverId === s.id && i.part === part);
@@ -559,7 +566,7 @@ export function stepTick(prev: GameState): StepResult {
   }
 
   // 3) Para: gelir ve işletme giderleri adım adım, deftere yazılarak işlenir.
-  const price = CONFIG.economy.electricityPrice;
+  const price = electricityPrice(state);
   const kwh = snap.power.gridKw * TICK_HOURS;
   const drawn = snap.power.serversKw + snap.power.coolingKw + snap.power.networkKw;
   const coolingShare = drawn > 0 ? ratio(snap.power.coolingKw, drawn) : 0;
@@ -613,7 +620,10 @@ export function stepTick(prev: GameState): StepResult {
     state.money += pay;
     state.ledger.income += pay;
     c.earned += pay;
-    c.satisfaction = nextSatisfaction(c.satisfaction, service, TICK_DAYS, c.sla);
+    const nextSat = nextSatisfaction(c.satisfaction, service, TICK_DAYS, c.sla);
+    // Müşteri temsilcisi düşüşü yavaşlatır, toparlanmayı hızlandırır.
+    const care = !hasStaff(state, 'musteri') ? 1 : nextSat < c.satisfaction ? STAFF_EFFECTS.satLossFactor : STAFF_EFFECTS.satGainFactor;
+    c.satisfaction = clamp(c.satisfaction + (nextSat - c.satisfaction) * care, 0, 100);
     if (c.satisfaction <= 0) {
       state.money -= c.penalty;
       state.ledger.penalties += c.penalty;

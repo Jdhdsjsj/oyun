@@ -299,7 +299,7 @@ test('taşıma: nesne para kaybı olmadan, içindekilerle birlikte yeni yerine g
   const pduWrong = moveObject(s, pduId, 2, 2, 0);
   assert.equal(pduWrong.ok, false);
   if (!pduWrong.ok) assert.match(pduWrong.reason, /Yeri: Enerji odası/);
-  assert.ok(moveObject(s, pduId, 10, 9, 0).ok, 'güç ünitesi enerji odası içinde taşınır');
+  assert.ok(moveObject(s, pduId, 10, 5, 0).ok, 'güç ünitesi enerji odası içinde taşınır');
   const same = moveObject(s, rackId, 4, 4, 0);
   assert.equal(same.ok, false);
   assert.equal(moveObject(s, 999999, 1, 1, 0).ok, false);

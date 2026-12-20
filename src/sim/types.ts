@@ -69,6 +69,8 @@ export interface PlacedObject {
   enabled: boolean;
   /** Yalnızca raflarda dolu olur. */
   servers: ServerUnit[];
+  /** Raf için elle seçilmiş ağ anahtarı (yoksa en yakın boş anahtara kendiliğinden bağlanır). */
+  uplink?: number;
 }
 
 export type JobType = 'web' | 'ai' | 'oyun' | 'video' | 'yedek';
@@ -298,6 +300,8 @@ export interface GameState {
   settings: Settings;
   /** İşe alınmış çalışanların rolleri. */
   staff: StaffRole[];
+  /** Bakım teknisyeninin önleyici bakım için atandığı raf. */
+  techRackId: number | null;
 }
 
 export type GameEvent =

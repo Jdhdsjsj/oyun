@@ -115,6 +115,7 @@ function migrateV1(raw: unknown): unknown {
   s.net = { plan: null, legacyUplink: true };
   s.settings = { hintLevel: 0, autoTechnician: false, realNames: true };
   s.staff = [];
+  s.techRackId = null;
   if (isObj(s.flags)) {
     s.flags.netAlert = false;
     s.flags.firstServerDone = anyServer;
@@ -219,7 +220,9 @@ function readObjects(v: unknown): PlacedObject[] {
     }
     ids.add(id);
     prints.push(fp);
-    out.push({ id, type: type as PlacedObject['type'], x, z, rot: rotRaw as Rot, enabled: raw.enabled !== false, servers });
+    const placed: PlacedObject = { id, type: type as PlacedObject['type'], x, z, rot: rotRaw as Rot, enabled: raw.enabled !== false, servers };
+    if (typeof raw.uplink === 'number' && Number.isFinite(raw.uplink)) placed.uplink = Math.round(raw.uplink);
+    out.push(placed);
   }
   return out;
 }
@@ -503,8 +506,12 @@ function readState(raw: unknown): GameState {
     settings: { hintLevel: hint, autoTechnician: settings.autoTechnician === true, realNames: settings.realNames !== false },
     // Eski kayıtlarda çalışan listesi yoktur: boş ekip olarak açılır.
     staff: Array.isArray(raw.staff) ? STAFF_ROLES.filter((role) => (raw.staff as unknown[]).includes(role)) : [],
+    techRackId: null,
   };
   const known = new Set(objects.map((o) => o.id));
+  // Silinmiş nesnelere işaret eden atamalar temizlenir.
+  state.techRackId = typeof raw.techRackId === 'number' && known.has(raw.techRackId) ? raw.techRackId : null;
+  for (const o of state.objects) if (o.uplink !== undefined && !known.has(o.uplink)) delete o.uplink;
   state.flags.hotRacks = state.flags.hotRacks.filter((id) => known.has(id));
   sanitizeState(state);
   return state;

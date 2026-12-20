@@ -173,3 +173,14 @@ export function partName(name: PartName, realNames: boolean): string {
 
 export const CATALOG_DISCLAIMER =
   'Katalogdaki fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur.';
+
+/** Yerleştirilen nesnelerin gerçek / kurgusal adları (şimdilik ağ anahtarları). Diğer nesneler config'teki adını kullanır. */
+export const OBJECT_NAMES: Record<string, PartName> = {
+  sw_s: { real: 'Cisco Catalyst sınıfı Anahtar · 1 Gbps', fict: 'Ağ Anahtarı 1 Gbps' },
+  sw_l: { real: 'Arista 7000 sınıfı Çekirdek Anahtar · 10 Gbps', fict: 'Çekirdek Anahtar 10 Gbps' },
+};
+
+export function objectDisplayName(type: string, fallback: string, realNames: boolean): string {
+  const name = OBJECT_NAMES[type];
+  return name ? partName(name, realNames) : fallback;
+}

@@ -60,7 +60,7 @@ test('yedek güç yoksa kesintide tesis durur: hizmet ve gelir sıfırlanır, ş
 
 test('UPS yükü şarjı bitene kadar taşır, sonra tesis düşer', () => {
   let s = facility(60, 180);
-  s = must(placeObject(s, 'ups', 12, 8, 0));
+  s = must(placeObject(s, 'ups', 12, 4, 0));
   s = runTicks(s, 7).state;
   let snap = computeSnapshot(s);
   assert.equal(snap.power.outage, true);
@@ -82,7 +82,7 @@ test('UPS yükü şarjı bitene kadar taşır, sonra tesis düşer', () => {
 
 test('UPS şebeke gelince yeniden dolar', () => {
   let s = facility(60, 60);
-  s = must(placeObject(s, 'ups', 12, 8, 0));
+  s = must(placeObject(s, 'ups', 12, 4, 0));
   s = { ...s, power: { ...s.power, upsCharge: 0.3, nextOutage: 9_000_000 } };
   const later = runTicks(s, 6 * 6).state;
   assert.equal(later.power.upsCharge, 1, 'altı saatte tam şarj');
@@ -90,8 +90,8 @@ test('UPS şebeke gelince yeniden dolar', () => {
 
 test('jeneratör gecikmeyle devreye girer; UPS aradaki boşluğu kapatır ve hizmet hiç kesilmez', () => {
   let s = facility(60, 180);
-  s = must(placeObject(s, 'ups', 12, 8, 0));
-  s = must(placeObject(s, 'gen', 10, 6, 0));
+  s = must(placeObject(s, 'ups', 12, 4, 0));
+  s = must(placeObject(s, 'gen', 10, 4, 0));
   let minService = 1;
   let sawUps = false;
   let sawGen = false;
@@ -123,7 +123,7 @@ test('jeneratör gecikmeyle devreye girer; UPS aradaki boşluğu kapatır ve hiz
 
 test('yalnız jeneratör: devreye girene kadar hizmet durur, sonra döner', () => {
   let s = facility(60, 180);
-  s = must(placeObject(s, 'gen', 10, 6, 0));
+  s = must(placeObject(s, 'gen', 10, 4, 0));
   s = runTicks(s, 7).state;
   assert.equal(computeSnapshot(s).power.factor, 0, 'jeneratör henüz çalışmıyor');
   s = runTicks(s, OBJECTS.gen.startDelayMinutes / TICK).state;
@@ -137,7 +137,7 @@ test('yedek güç dağıtım kapasitesini aşamaz ve yetmezse kısmi güç verir
   s = must(placeObject(s, 'pdu_l', 13, 0, 0));
   s = must(placeObject(s, 'rack_l', 8, 3, 0));
   s = add(s, s.objects.at(-1)!.id, 'perf', 6);
-  s = must(placeObject(s, 'ups', 12, 8, 0));
+  s = must(placeObject(s, 'ups', 12, 4, 0));
   s = { ...s, contracts: [contract(1, { cpu: 400, ram: 64, storage: 4, net: 50 }, 9000, 60)] };
   s = runTicks(s, 7).state;
   const snap = computeSnapshot(s);

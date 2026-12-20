@@ -1,3 +1,4 @@
+import { networkSummary } from './network';
 /**
  * Oyuncu eylemleri. Her eylem saf bir fonksiyondur:
  * başarılıysa yeni durumu ve kullanıcıya gösterilecek kısa mesajı,
@@ -112,6 +113,11 @@ export function removeObject(prev: GameState, id: number): ActionResult {
   const index = state.objects.findIndex((o) => o.id === id);
   const obj = state.objects[index];
   if (!obj) return fail('Bu nesne artık yok.');
+  if (obj.type === 'desk' && deskCount(state) - 1 < staffOf(state).length) {
+    return fail('Bu masa kullanılıyor: her çalışana bir masa gerekir. Önce bir çalışanı işten çıkar ya da başka bir masa koy.');
+  }
+  if (state.techRackId === id) state.techRackId = null;
+  for (const other of state.objects) if (other.uplink === id) delete other.uplink;
   const value = objectResaleValue(obj);
   state.objects.splice(index, 1);
   state.money += value;
@@ -520,6 +526,10 @@ export function hireStaff(prev: GameState, role: string): ActionResult {
   const key = role as StaffRole;
   const def = STAFF[key];
   if (hasStaff(prev, key)) return fail(`${def.name} zaten ekibinde.`);
+  const desks = deskCount(prev);
+  if (desks <= staffOf(prev).length) {
+    return fail(`Boş masa yok: her çalışana bir masa gerekir (masa ${desks}, ekip ${staffOf(prev).length}). Önce operasyon odasına bir Çalışma Masası koy.`);
+  }
   if (!affordable(prev, def.hireFee)) return fail(notEnoughMoney(def.hireFee, prev.money));
   const state = cloneState(prev);
   state.staff = [...staffOf(state), key];
@@ -537,7 +547,45 @@ export function fireStaff(prev: GameState, role: string): ActionResult {
   if (!hasStaff(prev, key)) return fail(`${STAFF[key].name} ekibinde değil.`);
   const state = cloneState(prev);
   state.staff = staffOf(state).filter((r) => r !== key);
+  if (key === 'teknisyen') state.techRackId = null;
   const text = `${STAFF[key].name} ile yollar ayrıldı. Bu iş yeniden sana kaldı.`;
   pushLog(state, 'info', text);
   return done(state, text);
+}
+
+/** Operasyon odasındaki çalışma masası sayısı. */
+export function deskCount(state: Pick<GameState, 'objects'>): number {
+  return state.objects.filter((o) => o.type === 'desk').length;
+}
+
+/** Bakım teknisyenini önleyici bakım için bir rafa atar (ya da `null` ile atamayı kaldırır). */
+export function assignTechnician(prev: GameState, rackId: number | null): ActionResult {
+  if (!hasStaff(prev, 'teknisyen')) return fail('Önce bir Bakım Teknisyeni işe al.');
+  const state = cloneState(prev);
+  if (rackId === null) {
+    state.techRackId = null;
+    return done(state, 'Teknisyenin raf ataması kaldırıldı.');
+  }
+  const rack = state.objects.find((o) => o.id === rackId && objectDef(o.type)?.kind === 'rack');
+  if (!rack) return fail('Teknisyen yalnızca bir rafa atanabilir.');
+  state.techRackId = rackId;
+  return done(state, `Bakım teknisyeni ${objectLabel(rack)} rafına atandı: bu raftaki parçalar yarı hızda yıpranır.`);
+}
+
+/** Rafın ağ kablosunu elle bir anahtara takar; `null` otomatik bağlantıya döner. */
+export function setRackUplink(prev: GameState, rackId: number, switchId: number | null): ActionResult {
+  const state = cloneState(prev);
+  const rack = state.objects.find((o) => o.id === rackId && objectDef(o.type)?.kind === 'rack');
+  if (!rack) return fail('Kablo yalnızca bir raftan çekilebilir.');
+  if (switchId === null) {
+    delete rack.uplink;
+    return done(state, `${objectLabel(rack)} yeniden en yakın boş anahtara kendiliğinden bağlanıyor.`);
+  }
+  const sw = state.objects.find((o) => o.id === switchId && objectDef(o.type)?.kind === 'switch');
+  if (!sw) return fail('Bu anahtar artık yok.');
+  rack.uplink = switchId;
+  if (networkSummary(state.objects, state.net).links[rackId] !== switchId) {
+    return fail(`${objectLabel(sw)} üzerinde boş giriş yok. Önce başka bir rafı bu anahtardan ayır ya da daha büyük bir anahtar koy.`);
+  }
+  return done(state, `${objectLabel(rack)} kablosu ${objectLabel(sw)} anahtarına takıldı.`);
 }

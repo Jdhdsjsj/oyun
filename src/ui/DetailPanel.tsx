@@ -11,6 +11,7 @@ import { objectFacts } from './BuildPanel';
 import { Meter, Row, type Tone } from './common';
 import { IconClose, IconPlus, IconPower, IconTrash, IconWarn, IconWrench, IconRotate } from './icons';
 import { PART_KINDS, PART_LABEL, replaceCost } from '../sim/faults';
+import { objectDisplayName } from '../sim/catalog';
 import { ServerPicker, specLine } from './Servers';
 import type { UiActions } from './types';
 
@@ -96,6 +97,11 @@ function RackDetail({ state, snap, obj, actions }: { state: GameState; snap: Sna
                   <button type="button" className="btn btn-xs" onClick={() => actions.removeServer(obj.id, s.id)}>
                     <IconTrash /> {s.health > 0 ? 'Sat' : 'Hurdaya ver'} +{money(serverResaleValue(s))}
                   </button>
+                  {s.spec.build && (
+                    <button type="button" className="btn btn-xs" data-inspect={s.id} title="Kasayı 3D olarak aç; parçalarına bak, kopyasını şablon olarak kaydet." onClick={() => actions.inspectServer(obj.id, s.id)}>
+                      Kasayı incele
+                    </button>
+                  )}
                   <button type="button" className="btn btn-xs" data-memento={s.id} title="Sunucuyu söker ve şirketin hatıra rafına koyar; satış geliri alınmaz." onClick={() => actions.keepMemento(obj.id, s.id)}>
                     Hatıra olarak sakla
                   </button>
@@ -104,6 +110,24 @@ function RackDetail({ state, snap, obj, actions }: { state: GameState; snap: Sna
             );
           })}
         </ul>
+      )}
+
+      <h3 className="sub">Ağ kablosu</h3>
+      <div className="field">
+        <label htmlFor="uplink">Bu rafın bağlandığı anahtar</label>
+        <select id="uplink" data-uplink value={obj.uplink ?? ''} onChange={(e) => actions.setRackUplink(obj.id, e.target.value === '' ? null : Number(e.target.value))}>
+          <option value="">Otomatik (en yakın boş anahtar)</option>
+          {snap.net.switches.map((sw) => {
+            const swObj = state.objects.find((o) => o.id === sw.id);
+            return <option key={sw.id} value={sw.id}>{swObj ? objectLabel(swObj) : 'Anahtar'} · {sw.used}/{sw.ports} giriş dolu</option>;
+          })}
+        </select>
+      </div>
+      <p className="note">Şu an: {(() => { const link = snap.net.links[obj.id]; const swObj = link ? state.objects.find((o) => o.id === link) : undefined; return swObj ? `${objectLabel(swObj)} anahtarına bağlı` : link === 0 ? 'yerleşik hatta bağlı' : 'bağlı değil'; })()}. Kablo tavandan çekilir ve sahnede görünür.</p>
+      {state.staff.includes('teknisyen') && (
+        <button type="button" className={`btn btn-block${state.techRackId === obj.id ? ' is-on' : ''}`} data-assign-tech aria-pressed={state.techRackId === obj.id} onClick={() => actions.assignTechnician(state.techRackId === obj.id ? null : obj.id)}>
+          <IconWrench /> {state.techRackId === obj.id ? 'Bakım teknisyeni bu rafta — atamayı kaldır' : 'Bakım teknisyenini bu rafa ata'}
+        </button>
       )}
 
       <h3 className="sub">Sunucu ekle</h3>
@@ -296,7 +320,7 @@ export function DetailPanel({ state, snap, selected, actions }: Props): ReactEle
     <aside className="panel detail" aria-label="Seçili nesne">
       <div className="panel-head">
         <div>
-          <h2 className="panel-title">{objectLabel(selected)}</h2>
+          <h2 className="panel-title">{objectLabel(selected).replace(def.name, objectDisplayName(selected.type, def.name, state.settings.realNames))}</h2>
           <p className="panel-sub">{objectFacts(def)}{roomAt(selected.x, selected.z) ? ` · ${roomAt(selected.x, selected.z)?.name}` : ''}</p>
         </div>
         <button type="button" className="icon-btn" onClick={() => actions.select(null)} aria-label="Seçimi kaldır">
@@ -309,6 +333,7 @@ export function DetailPanel({ state, snap, selected, actions }: Props): ReactEle
         {def.kind === 'pdu' && <PduDetail state={state} snap={snap} obj={selected} />}
         {def.kind === 'switch' && <SwitchDetail snap={snap} obj={selected} actions={actions} />}
         {(def.kind === 'ups' || def.kind === 'generator') && <BackupDetail state={state} snap={snap} obj={selected} />}
+        {def.kind === 'desk' && <p className="note">Bir çalışan için çalışma yeri. Ekipte {state.staff.length} kişi, tesiste {state.objects.filter((o) => o.type === 'desk').length} masa var. Çalışanları Tesis yönetimi penceresinden (T) işe alırsın.</p>}
         {def.kind === 'decor' && <p className="note">Dekoratif kablo kanalı. Oynanışı etkilemez; düzenini güzelleştirir.</p>}
         <div className="panel-foot">
           <button type="button" className="btn btn-block" onClick={() => actions.startMove(selected.id)} data-move title="Nesneyi içindekilerle birlikte başka bir kareye taşır. Ücretsizdir.">

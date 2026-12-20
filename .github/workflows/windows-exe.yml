@@ -54,6 +54,25 @@ jobs:
           if ($exe.Length -lt 30MB) { Write-Error "EXE beklenenden küçük: $($exe.Length) bayt."; exit 1 }
           "EXE: $($exe.Name) — $([math]::Round($exe.Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
+      - name: Uygulamayı aç ve dene (yeni oyun, kaydet/yükle, 3D sahne, pencere kapatma)
+        shell: pwsh
+        run: |
+          function Test-App([string]$Path, [string]$Label, [int]$Seconds) {
+            $out = Join-Path $env:RUNNER_TEMP "smoke-$Label.json"
+            $env:SERVERCORE_SMOKE = '1'
+            $env:SERVERCORE_SMOKE_OUT = $out
+            $p = Start-Process -FilePath $Path -PassThru
+            if (-not $p.WaitForExit($Seconds * 1000)) { $p.Kill(); throw "${Label}: uygulama ${Seconds} saniyede kapanmadı." }
+            if (-not (Test-Path $out)) { throw "${Label}: deneme sonucu yazılmadı." }
+            $r = Get-Content $out -Raw | ConvertFrom-Json
+            "### $Label (sürüm $($r.version))" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            $r.steps | ForEach-Object { "- $(if ($_.ok) { 'GEÇTİ' } else { 'KALDI' }): $($_.name) — $($_.detail)" } | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            if (-not $r.ok) { throw "${Label}: uygulama denemesi başarısız." }
+          }
+          Test-App 'release\win-unpacked\SERVERCORE.exe' 'acik-klasor' 180
+          $exe = Get-ChildItem -Path release -Filter *.exe -File | Sort-Object Length -Descending | Select-Object -First 1
+          Test-App $exe.FullName 'tasinabilir-exe' 300
+
       - name: EXE dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
