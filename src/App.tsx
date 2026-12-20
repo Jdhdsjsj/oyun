@@ -1,0 +1,618 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { CONFIG, OBJECTS, roomsFor, type ObjectTypeId } from './sim/config';
+import {
+  acceptMission, acceptOffer, callTechnician, fireStaff, hireStaff, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
+  keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
+  saveTemplate, setAllCoolers, setCompany, setIspPlan, setRackPower, setSettings, toggleObject, toggleServer,
+} from './sim/actions';
+import { companyHex } from './sim/company';
+import type { GameMode } from './sim/types';
+import { Ambience } from './audio/ambience';
+import { BuilderModal } from './ui/Servers';
+import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
+import { createNewGame, dayOf, objectLabel } from './sim/engine';
+import { kw, money, percent, signedMoney, temp } from './sim/format';
+import { canAfford } from './sim/num';
+import { parseSave, serializeSave } from './sim/save';
+import { HEAT_STOPS, TEMP_BAND_LABEL } from './sim/thermal';
+import type { ActionResult, DayReport, GameState, PlacedObject, Rot, Severity } from './sim/types';
+import { GameStore, type Speed } from './game/store';
+import { deleteSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot } from './game/storage';
+import type { Quality, SceneView } from './three/SceneView';
+import { BottomBar } from './ui/BottomBar';
+import { BuildPanel, objectFacts } from './ui/BuildPanel';
+import { Confirm, Key, Modal, Toasts, type Toast } from './ui/common';
+import { ContractsModal } from './ui/ContractsModal';
+import { DetailPanel } from './ui/DetailPanel';
+import { FinanceModal } from './ui/FinanceModal';
+import { IconCheck, IconClose, IconRotate, IconWarn } from './ui/icons';
+import { LogModal, MenuModal, SlotList, type SlotInfo } from './ui/MenuModal';
+import { TopBar } from './ui/TopBar';
+import { Tutorial, tutorialSteps } from './ui/Tutorial';
+import type { ModalKind, Placement, UiActions } from './ui/types';
+import { Viewport } from './ui/Viewport';
+
+type Dialog =
+  | { kind: 'start' }
+  | { kind: 'remove'; id: number }
+  | { kind: 'newGame' }
+  | { kind: 'overwrite' }
+  | { kind: 'won' }
+  | { kind: 'bankrupt' }
+  | null;
+
+interface HotApi {
+  snapshot?: (fn: () => unknown) => void;
+  data?: unknown;
+}
+
+function hotApi(): HotApi | undefined {
+  return (window as unknown as { claude?: { hot?: HotApi } }).claude?.hot;
+}
+
+function randomSeed(): number {
+  return ((Date.now() % 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+}
+
+function readSlots(): SlotInfo[] {
+  return (['manual', 'auto'] as Slot[]).map((slot) => ({ slot, read: readSlot(slot) }));
+}
+
+interface Boot {
+  store: GameStore;
+  dialog: Dialog;
+}
+
+/** Açılış: sayfa yenilenmeden gelen durum varsa onu, yoksa yeni oyunu kurar; kayıt varsa sorar. */
+function boot(): Boot {
+  const hot = hotApi()?.data as { save?: string } | undefined;
+  if (hot && typeof hot.save === 'string') {
+    const restored = parseSave(hot.save);
+    if (restored.ok) return { store: new GameStore(restored.state), dialog: null };
+  }
+  const store = new GameStore(createNewGame(randomSeed()));
+  const hasSaves = readSlots().some((s) => s.read.status !== 'empty');
+  return { store, dialog: hasSaves ? { kind: 'start' } : null };
+}
+
+let toastId = 1;
+
+export function App(): ReactElement {
+  const [{ store, dialog: bootDialog }] = useState(boot);
+  const { state, snap, speed } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+
+  const [prefs] = useState(readPrefs);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [hoverId, setHoverId] = useState<number | null>(null);
+  const [grid, setGrid] = useState(prefs.grid);
+  const [heat, setHeat] = useState(prefs.heat);
+  const [quality, setQuality] = useState<Quality>(prefs.quality);
+  const [tutorialHidden, setTutorialHidden] = useState(prefs.tutorialHidden);
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [financeDay, setFinanceDay] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(bootDialog);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [dayCard, setDayCard] = useState<DayReport | null>(null);
+  const [slots, setSlots] = useState<SlotInfo[]>(readSlots);
+  const [sheet, setSheet] = useState<'build' | 'detail' | null>(null);
+  const [walking, setWalking] = useState(false);
+  const [sound, setSound] = useState(false);
+  const [newName, setNewName] = useState('Servercore Veri Merkezi');
+  const [newMode, setNewMode] = useState<GameMode>('kariyer');
+  const ambience = useRef<Ambience | null>(null);
+
+  const sceneRef = useRef<SceneView | null>(null);
+  const blocking = modal !== null || dialog !== null;
+  const blockingRef = useRef(blocking);
+  blockingRef.current = blocking;
+  const placementRef = useRef(placement);
+  placementRef.current = placement;
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const autosaveWarned = useRef(false);
+  const overlays = useMemo(() => ({ grid, heat }), [grid, heat]);
+
+  // ------------------------------------------------------------ bildirimler
+
+  const dismissToast = useCallback((id: number) => setToasts((list) => list.filter((t) => t.id !== id)), []);
+  const pushToast = useCallback((severity: Severity, text: string) => {
+    const id = toastId++;
+    setToasts((list) => [...list.filter((t) => t.text !== text).slice(-2), { id, severity, text }]);
+    window.setTimeout(() => dismissToast(id), severity === 'danger' ? 9000 : severity === 'warn' ? 7000 : 4200);
+  }, [dismissToast]);
+
+  /** Eylemi uygular; sonucu kısa bir bildirimle gösterir. */
+  const run = useCallback((action: (s: GameState) => ActionResult, quiet = false): boolean => {
+    const result = store.dispatch(action);
+    if (!result.ok) pushToast('warn', result.reason);
+    else if (!quiet) pushToast('success', result.message);
+    return result.ok;
+  }, [store, pushToast]);
+
+  // ------------------------------------------------------------ oyun döngüsü
+
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number): void => {
+      const dt = Math.max(0, (now - last) / 1000);
+      last = now;
+      // Pencere açıkken zaman durur: oyuncu okurken para ve sıcaklık ilerlemez.
+      if (!blockingRef.current) store.frame(dt);
+      sceneRef.current?.render(dt);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [store]);
+
+  useEffect(() => store.onEvents((events) => {
+    for (const e of events) {
+      if (e.kind === 'notice') pushToast(e.severity, e.text);
+      else if (e.kind === 'won') setDialog({ kind: 'won' });
+      else if (e.kind === 'bankrupt') setDialog({ kind: 'bankrupt' });
+      else if (e.kind === 'dayEnd') {
+        setDayCard(e.report);
+        const saved = writeSlot('auto', store.state);
+        if (!saved.ok && !autosaveWarned.current) {
+          autosaveWarned.current = true;
+          pushToast('warn', `Otomatik kayıt yapılamadı. ${saved.error}`);
+        }
+        setSlots(readSlots());
+      }
+    }
+  }), [store, pushToast]);
+
+  useEffect(() => {
+    if (!dayCard) return undefined;
+    const t = window.setTimeout(() => setDayCard(null), 10000);
+    return () => window.clearTimeout(t);
+  }, [dayCard]);
+
+  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden }); }, [grid, heat, quality, tutorialHidden]);
+
+  // Sayfa yeni sürümle yeniden yüklenirse (yayınlanmış sürümde) oyun kaldığı yerden sürer.
+  useEffect(() => { hotApi()?.snapshot?.(() => ({ save: serializeSave(store.state) })); }, [store]);
+
+  // Hata ayıklama ve otomatik testler için: tarayıcı konsolundan `__servercore` ile erişilir.
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__servercore = { store, scene: () => sceneRef.current, ambience: () => ambience.current };
+  }, [store]);
+
+  // Şirket rengi rafların ışık şeridine yansır.
+  useEffect(() => { sceneRef.current?.setAccent(parseInt(companyHex(state.company.color).slice(1), 16)); }, [state.company.color]);
+
+  // Ortam sesi: çalışan cihaz sayısını, güç durumunu ve jeneratörü izler.
+  useEffect(() => {
+    if (!sound) return;
+    ambience.current?.update({
+      running: snap.runningServers, coolers: state.objects.filter((o) => OBJECTS[o.type].kind === 'cooler' && o.enabled).length,
+      powerFactor: snap.power.factor, generator: snap.power.generatorRunning, paused: speed === 0,
+    });
+  }, [sound, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
+  useEffect(() => () => ambience.current?.stop(), []);
+
+  // Seçili nesne silindiyse seçimi bırak.
+  useEffect(() => {
+    if (selectedId !== null && !state.objects.some((o) => o.id === selectedId)) setSelectedId(null);
+  }, [state.objects, selectedId]);
+
+  // ------------------------------------------------------------ eylemler
+
+  const actions = useMemo<UiActions>(() => ({
+    startPlacement(type: ObjectTypeId) {
+      const def = OBJECTS[type];
+      if (!canAfford(store.state.money, def.price)) {
+        pushToast('warn', `${def.name} için yeterli paran yok: ${money(def.price)} gerekli, kasada ${money(Math.max(0, store.state.money))} var.`);
+        return;
+      }
+      setPlacement({ type, rot: 0 });
+      setSelectedId(null);
+      setSheet(null);
+      sceneRef.current?.focus();
+    },
+    cancelPlacement() { setPlacement(null); },
+    rotatePlacement() { setPlacement((p) => (p ? { ...p, rot: ((p.rot + 1) % 4) as Rot } : p)); },
+    select(id) {
+      setSelectedId(id);
+      if (id !== null) {
+        setPlacement(null);
+        setSheet('detail');
+      }
+    },
+    installTemplate(rackId, ref) { run((s) => installTemplate(s, rackId, ref)); },
+    fillRack(rackId, ref) { run((s) => fillRack(s, rackId, ref)); },
+    installBuild(rackId, build, name) { if (run((s) => installBuild(s, rackId, build, name))) setModal(null); },
+    saveTemplate(name, build) { run((s) => saveTemplate(s, name, build)); },
+    deleteTemplate(id) { run((s) => deleteTemplate(s, id)); },
+    keepMemento(rackId, serverId) { run((s) => keepMemento(s, rackId, serverId)); },
+    removeMemento(index) { run((s) => removeMemento(s, index)); },
+    setRackPower(rackId, enabled) { run((s) => setRackPower(s, rackId, enabled)); },
+    replacePart(rackId, serverId, part) { run((s) => replacePart(s, rackId, serverId, part)); },
+    diagnose(incidentId, serverId, part) { run((s) => diagnose(s, incidentId, serverId, part)); },
+    callTechnician(incidentId) { run((s) => callTechnician(s, incidentId)); },
+    setAllCoolers(enabled) { run((s) => setAllCoolers(s, enabled)); },
+    setIspPlan(planId) { run((s) => setIspPlan(s, planId)); },
+    acceptMission() { run((s) => acceptMission(s)); },
+    declineMission() { run((s) => declineMission(s)); },
+    setCompany(patch) { run((s) => setCompany(s, patch)); },
+    hireStaff(role) { run((s) => hireStaff(s, role)); },
+    fireStaff(role) { run((s) => fireStaff(s, role)); },
+    setSettings(patch) { run((s) => setSettings(s, patch), true); },
+    toggleWalk() {
+      const scene = sceneRef.current;
+      if (!scene) return;
+      const next = !scene.walking;
+      scene.setWalkMode(next);
+      setWalking(next);
+      if (next) { setPlacement(null); scene.focus(); }
+    },
+    removeServer(rackId, serverId) { run((s) => removeServer(s, rackId, serverId)); },
+    toggleServer(rackId, serverId) { run((s) => toggleServer(s, rackId, serverId)); },
+    repairServer(rackId, serverId) { run((s) => repairServer(s, rackId, serverId)); },
+    toggleObject(id) { run((s) => toggleObject(s, id)); },
+    requestRemove(id) { setDialog({ kind: 'remove', id }); },
+    startMove(id) {
+      const obj = store.state.objects.find((o) => o.id === id);
+      if (!obj) return;
+      setPlacement({ type: obj.type, rot: obj.rot, moveId: id });
+      setSheet(null);
+      sceneRef.current?.focus();
+    },
+    acceptOffer(offerId) { run((s) => acceptOffer(s, offerId)); },
+    refreshOffers() { run((s) => refreshOffers(s)); },
+    open(kind) {
+      setFinanceDay(null);
+      setModal(kind);
+      if (kind === 'menu') setSlots(readSlots());
+    },
+    setSpeed(next: Speed) {
+      if (store.state.flags.bankrupt && next !== 0) {
+        pushToast('warn', 'Tesis iflas etti; zaman ilerlemez. Menüden yeni oyun başlat ya da kayıt yükle.');
+        return;
+      }
+      store.setSpeed(next);
+    },
+    toggleGrid() { setGrid((v) => !v); },
+    toggleHeat() { setHeat((v) => !v); },
+    resetCamera() { sceneRef.current?.resetCamera(); },
+  }), [store, run, pushToast]);
+
+  const handlePlace = useCallback((type: ObjectTypeId, x: number, z: number, rot: Rot) => {
+    const moving = placementRef.current?.moveId;
+    if (moving !== undefined) {
+      if (run((s) => moveObject(s, moving, x, z, rot))) {
+        setPlacement(null);
+        setSelectedId(moving);
+        setSheet('detail');
+      }
+      return;
+    }
+    const before = store.state.nextId;
+    const ok = run((s) => placeObject(s, type, x, z, rot));
+    if (!ok) return;
+    if (OBJECTS[type].kind === 'decor') return; // Kablo kanalı art arda döşenebilsin.
+    setPlacement(null);
+    setSelectedId(before);
+    setSheet('detail');
+  }, [store, run]);
+
+  const handleCancel = useCallback(() => {
+    if (placementRef.current) setPlacement(null);
+    else setSelectedId(null);
+  }, []);
+
+  const startNewGame = useCallback(() => {
+    store.replace(createNewGame(randomSeed(), { mode: newMode, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
+    sceneRef.current?.setWalkMode(false);
+    setWalking(false);
+    setPlacement(null);
+    setSelectedId(null);
+    setDayCard(null);
+    setToasts([]);
+    setModal(null);
+    setDialog(null);
+    setTutorialHidden(false);
+    sceneRef.current?.resetCamera();
+  }, [store, newMode, newName]);
+
+  const doSave = useCallback(() => {
+    const saved = writeSlot('manual', store.state);
+    setSlots(readSlots());
+    if (saved.ok) pushToast('success', `Oyun kaydedildi: Gün ${dayOf(store.state.minute)}, ${money(store.state.money)}.`);
+    else pushToast('danger', saved.error);
+    setDialog(null);
+  }, [store, pushToast]);
+
+  const requestSave = useCallback(() => {
+    const manual = readSlot('manual');
+    // Yuvada başka bir oyunun kaydı varsa üzerine yazmadan önce sor.
+    if (manual.status === 'ok' && manual.state.runId !== store.state.runId) setDialog({ kind: 'overwrite' });
+    else doSave();
+  }, [store, doSave]);
+
+  const loadSlot = useCallback((slot: Slot) => {
+    const read = readSlot(slot);
+    if (read.status !== 'ok') {
+      setSlots(readSlots());
+      pushToast('danger', read.status === 'corrupt' ? `${SLOT_LABEL[slot]} yüklenemedi. ${read.error}` : `${SLOT_LABEL[slot]} boş.`);
+      return;
+    }
+    store.replace(read.state);
+    setPlacement(null);
+    setSelectedId(null);
+    setDayCard(null);
+    setToasts([]);
+    setModal(null);
+    setDialog(read.state.flags.bankrupt ? { kind: 'bankrupt' } : null);
+    pushToast('success', `${SLOT_LABEL[slot]} yüklendi: Gün ${dayOf(read.state.minute)}, ${money(read.state.money)}. Zaman duraklatıldı.`);
+  }, [store, pushToast]);
+
+  const removeSlot = useCallback((slot: Slot) => {
+    deleteSlot(slot);
+    setSlots(readSlots());
+    pushToast('info', `${SLOT_LABEL[slot]} silindi.`);
+  }, [pushToast]);
+
+  // ------------------------------------------------------------ klavye
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (blockingRef.current) return; // Pencereler kendi tuşlarını yönetir.
+      const target = e.target;
+      const tag = target instanceof HTMLElement ? target.tagName : '';
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (typing) return;
+      const onControl = tag === 'BUTTON' || tag === 'A';
+      const key = e.key.length === 1 ? e.key.toLocaleLowerCase('tr-TR') : e.key;
+      if (sceneRef.current?.walking && key !== 'Escape' && key !== 'v' && key !== ' ' && target instanceof HTMLCanvasElement) return; // Yürüyüşte tuşlar sahneye aittir.
+      if (key === 'Escape') {
+        if (sceneRef.current?.walking) { actions.toggleWalk(); return; }
+        if (placementRef.current) setPlacement(null);
+        else if (selectedRef.current !== null) setSelectedId(null);
+        return;
+      }
+      if (key === ' ' && onControl) return; // Boşluk, odaktaki düğmeyi çalıştırır.
+      switch (key) {
+        case ' ': actions.setSpeed(store.getSnapshot().speed === 0 ? 1 : 0); break;
+        case '1': actions.setSpeed(1); break;
+        case '2': actions.setSpeed(2); break;
+        case '3': actions.setSpeed(4); break;
+        case 'r': if (placementRef.current) actions.rotatePlacement(); else return; break;
+        case 'g': actions.toggleGrid(); break;
+        case 'h': actions.toggleHeat(); break;
+        case 'c': actions.open('contracts'); break;
+        case 'f': actions.open('finance'); break;
+        case 'm': actions.open('menu'); break;
+        case 'v': actions.toggleWalk(); break;
+        case 'n': actions.open('network'); break;
+        case 't': actions.open('facility'); break;
+        case 'Delete':
+        case 'Backspace':
+          if (selectedRef.current !== null) actions.requestRemove(selectedRef.current); else return;
+          break;
+        default: return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [actions, store]);
+
+  // ------------------------------------------------------------ türetilmiş
+
+  const selected: PlacedObject | null = state.objects.find((o) => o.id === selectedId) ?? null;
+  const selectedRackId = selected && OBJECTS[selected.type].kind === 'rack' ? selected.id : null;
+  const hovered = hoverId !== null && hoverId !== selectedId ? state.objects.find((o) => o.id === hoverId) : undefined;
+  const steps = tutorialSteps(state, speed, selectedRackId, actions);
+  const removing = dialog?.kind === 'remove' ? state.objects.find((o) => o.id === dialog.id) : undefined;
+  const placingDef = placement ? OBJECTS[placement.type] : null;
+  const manualSlot = slots.find((s) => s.slot === 'manual')?.read;
+
+  const hoverText = (obj: PlacedObject): string => {
+    const def = OBJECTS[obj.type];
+    if (def.kind === 'rack') {
+      const info = snap.racks[obj.id];
+      return `${info?.usedSlots ?? 0}/${info?.slots ?? 0} yuva · ${temp(info?.temp ?? CONFIG.thermal.ambient)} · ${TEMP_BAND_LABEL[info?.band ?? 'ideal']}`;
+    }
+    if (def.kind === 'cooler') return obj.enabled ? `Açık · ${kw((def.coolingKw ?? 0) * snap.power.factor)} soğutma` : 'Kapalı';
+    return objectFacts(def);
+  };
+
+  return (
+    <div className={`app${sheet ? ` sheet-${sheet}` : ''}`} data-day={snap.day}>
+      <TopBar state={state} snap={snap} actions={actions} />
+
+      <BuildPanel state={state} placement={placement} selectedRackId={selectedRackId} grid={grid} heat={heat} walking={walking} actions={actions} />
+
+      <Viewport
+        state={state} snap={snap} placement={placement} selectedId={selectedId} overlays={overlays} quality={quality}
+        sceneRef={sceneRef} onPlace={handlePlace} onSelect={actions.select} onHover={setHoverId} onCancel={handleCancel}
+        hasTutorial={!tutorialHidden}
+      >
+        <div className="overlay overlay-tl">
+          {!tutorialHidden && (
+            <Tutorial state={state} snap={snap} steps={steps} onHide={() => setTutorialHidden(true)} />
+          )}
+        </div>
+
+        {heat && (
+          <div className="overlay overlay-tr legend" aria-label="Isı haritası renk skalası">
+            <strong>Isı haritası</strong>
+            <div className="legend-bar" style={{ background: `linear-gradient(90deg, ${HEAT_STOPS.map((s) => `rgb(${s.rgb.join(',')})`).join(', ')})` }} />
+            <div className="legend-ticks">{HEAT_STOPS.map((s) => <span key={s.t}>{s.label}</span>)}</div>
+            <p>Mavi serin, yeşil ideal, sarıdan itibaren sunucular yavaşlar, kırmızıda yıpranır.</p>
+          </div>
+        )}
+
+        {hovered && !placement && (
+          <div className="overlay overlay-bl hover-chip" aria-hidden="true">
+            <strong>{objectLabel(hovered)}</strong>
+            <span>{hoverText(hovered)}</span>
+          </div>
+        )}
+
+        {placement && placingDef && (
+          <div className="overlay overlay-bc placing" role="status">
+            <div className="placing-main">
+              <strong>{placement.moveId !== undefined ? `Taşınıyor: ${placingDef.name}` : placingDef.name}</strong>
+              <span>{placement.moveId !== undefined ? 'Ücretsiz' : money(placingDef.price)} · {placement.rot % 2 === 1 ? `${placingDef.d}×${placingDef.w}` : `${placingDef.w}×${placingDef.d}`} kare · {objectFacts(placingDef)}</span>
+              <span className="placing-help">{placement.moveId !== undefined ? 'Yeni yerini seç: yeşil kareye tıkla.' : 'Yeşil kareye tıkla.'} Kırmızı: alan dolu, duvar ya da yanlış oda.{placingDef.kind !== 'decor' ? ` Yeri: ${roomsFor(placingDef.kind).map((r) => r.name).join(', ')}.` : ''}</span>
+            </div>
+            <button type="button" className="btn btn-xs" onClick={actions.rotatePlacement}><IconRotate /> Döndür <Key>R</Key></button>
+            <button type="button" className="btn btn-xs" onClick={actions.cancelPlacement}><IconClose /> Vazgeç <Key>Esc</Key></button>
+          </div>
+        )}
+
+        {dayCard && (
+          <section className="overlay overlay-br daycard" aria-label={`Gün ${dayCard.day} özeti`} role="status">
+            <header>
+              <h2>Gün {dayCard.day} bitti</h2>
+              <button type="button" className="icon-btn icon-btn-sm" onClick={() => setDayCard(null)} aria-label="Özeti kapat"><IconClose /></button>
+            </header>
+            <dl>
+              <div><dt>Gelir</dt><dd className="pos">{signedMoney(dayCard.income + dayCard.bonuses)}</dd></div>
+              <div><dt>Elektrik</dt><dd className="neg">{signedMoney(-(dayCard.electricityServers + dayCard.electricityCooling))}</dd></div>
+              <div><dt>Bakım ve sabit gider</dt><dd className="neg">{signedMoney(-(dayCard.maintenance + dayCard.facility))}</dd></div>
+              {dayCard.penalties + dayCard.repairs + dayCard.fees > 0 && (
+                <div><dt>Ceza, onarım, ücret</dt><dd className="neg">{signedMoney(-(dayCard.penalties + dayCard.repairs + dayCard.fees))}</dd></div>
+              )}
+              <div className="daycard-total"><dt>İşletme neti</dt><dd className={dayCard.operatingNet < 0 ? 'neg' : 'pos'}>{signedMoney(dayCard.operatingNet)}</dd></div>
+              {dayCard.purchases - dayCard.resale !== 0 && (
+                <div><dt>Yatırım</dt><dd>{signedMoney(dayCard.resale - dayCard.purchases)}</dd></div>
+              )}
+              <div><dt>Hizmet ortalaması</dt><dd>{percent(dayCard.avgService)}</dd></div>
+            </dl>
+            <button type="button" className="btn btn-xs btn-block" onClick={() => { setFinanceDay(dayCard.day); setModal('finance'); setDayCard(null); }}>
+              Ayrıntılı rapor
+            </button>
+          </section>
+        )}
+
+        <Toasts items={toasts} onDismiss={dismissToast} />
+
+        <div className="sheet-tabs" role="group" aria-label="Paneller">
+          <button type="button" className={`btn btn-xs${sheet === 'build' ? ' is-active' : ''}`} aria-pressed={sheet === 'build'} onClick={() => setSheet(sheet === 'build' ? null : 'build')}>Satın al</button>
+          <button type="button" className={`btn btn-xs${sheet === 'detail' ? ' is-active' : ''}`} aria-pressed={sheet === 'detail'} onClick={() => setSheet(sheet === 'detail' ? null : 'detail')}>{selected ? 'Seçili nesne' : 'Özet'}</button>
+        </div>
+      </Viewport>
+
+      <DetailPanel state={state} snap={snap} selected={selected} actions={actions} />
+
+      <BottomBar state={state} snap={snap} speed={speed} actions={actions} />
+
+      {modal === 'contracts' && <ContractsModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'finance' && <FinanceModal state={state} snap={snap} focusDay={financeDay} onClose={() => setModal(null)} />}
+      {modal === 'log' && <LogModal state={state} onClose={() => setModal(null)} />}
+      {modal === 'menu' && (
+        <MenuModal
+          slots={slots} quality={quality} canSave={!state.flags.bankrupt}
+          onSave={requestSave} onLoad={loadSlot} onDelete={removeSlot}
+          onNewGame={() => setDialog({ kind: 'newGame' })}
+          onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
+          onQuality={setQuality} onClose={() => setModal(null)}
+          realNames={state.settings.realNames} sound={sound}
+          onRealNames={(v) => actions.setSettings({ realNames: v })}
+          onSound={(v) => { setSound(v); if (v) { ambience.current ??= new Ambience(); if (!ambience.current.start()) pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.'); } else { ambience.current?.stop(); } }}
+          onOpen={(kind) => setModal(kind)}
+        />
+      )}
+      {modal === 'builder' && <BuilderModal state={state} rackId={selectedRackId} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'network' && <NetworkModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'faults' && <FaultsModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'company' && <CompanyModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'facility' && <FacilityModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+
+      {dialog?.kind === 'start' && (
+        <Modal
+          title="SERVERCORE" size="md" onClose={() => setDialog(null)}
+          footer={<button type="button" className="btn" onClick={() => setDialog(null)} data-start-new>Yeni oyuna başla</button>}
+        >
+          <p>Bu tarayıcıda kayıtlı bir oyun var. Kaldığın yerden devam edebilir ya da yeni bir tesis kurabilirsin; yeni oyun kayıtlarını silmez.</p>
+          <SlotList slots={slots} onLoad={loadSlot} onDelete={removeSlot} />
+        </Modal>
+      )}
+
+      {dialog?.kind === 'remove' && removing && (
+        <Confirm
+          title={`${objectLabel(removing)} kaldırılsın mı?`} confirmLabel={`Kaldır ve sat (+${money(objectResaleValue(removing))})`} tone="danger"
+          onCancel={() => setDialog(null)}
+          onConfirm={() => { run((s) => removeObject(s, removing.id)); setDialog(null); }}
+        >
+          <p>
+            Geri satış değeri <strong>{money(objectResaleValue(removing))}</strong> kasana eklenir (alış fiyatının yarısı).
+            {removing.servers.length > 0 && ` İçindeki ${removing.servers.length} sunucu da satılır; sağlığı düşük olanlar daha az eder.`}
+          </p>
+          {removing.servers.length > 0 && state.contracts.length > 0 && (
+            <p className="callout tone-warn"><IconWarn /><span>Bu rafın kapasitesi gidince aktif sözleşmelerde hizmet düşebilir.</span></p>
+          )}
+        </Confirm>
+      )}
+
+      {dialog?.kind === 'newGame' && (
+        <Confirm title="Yeni oyun başlatılsın mı?" confirmLabel="Yeni oyunu başlat" tone="danger" onCancel={() => setDialog(null)} onConfirm={startNewGame}>
+          <p>Şu anki tesis (Gün {snap.day}, {money(state.money)}) ekrandan kalkar.</p>
+          <div className="field">
+            <label htmlFor="new-name">Şirket adı</label>
+            <input id="new-name" value={newName} maxLength={32} onChange={(e) => setNewName(e.target.value)} />
+          </div>
+          <div className="hint-levels" role="radiogroup" aria-label="Oyun modu">
+            <button type="button" role="radio" aria-checked={newMode === 'kariyer'} className={`seg${newMode === 'kariyer' ? ' is-on' : ''}`} data-mode="kariyer" onClick={() => setNewMode('kariyer')}>Kariyer</button>
+            <button type="button" role="radio" aria-checked={newMode === 'serbest'} className={`seg${newMode === 'serbest' ? ' is-on' : ''}`} data-mode="serbest" onClick={() => setNewMode('serbest')}>Serbest</button>
+          </div>
+          <p className="note">{newMode === 'kariyer' ? 'Kariyer: sınırlı bütçe, iflas ve hedef var.' : 'Serbest: para sınırsız, iflas yok. Sistemleri rahatça denemek için.'}</p>
+          <ul className="plain">
+            <li>
+              {manualSlot?.status === 'ok'
+                ? `Elle kaydın (Gün ${dayOf(manualSlot.state.minute)}) yerinde kalır; sen yeniden "Kaydet" demedikçe değişmez.`
+                : 'Elle kaydın yok. Bu tesisi saklamak istiyorsan önce Vazgeç deyip "Kaydet"e bas.'}
+            </li>
+            <li>Otomatik kayıt, yeni oyunun ilk günü bittiğinde yeni oyunla değişir.</li>
+          </ul>
+        </Confirm>
+      )}
+
+      {dialog?.kind === 'overwrite' && (
+        <Confirm title="Kaydın üzerine yazılsın mı?" confirmLabel="Üzerine yaz" tone="danger" onCancel={() => setDialog(null)} onConfirm={doSave}>
+          <p>
+            Kayıt yuvasında başka bir oyun var
+            {manualSlot?.status === 'ok' ? ` (Gün ${dayOf(manualSlot.state.minute)}, ${money(manualSlot.state.money)})` : ''}.
+            Üzerine yazarsan o oyun geri getirilemez.
+          </p>
+        </Confirm>
+      )}
+
+      {dialog?.kind === 'won' && (
+        <Modal
+          title="Hedefe ulaştın" size="sm" alert
+          footer={
+            <>
+              <button type="button" className="btn" onClick={startNewGame}>Yeni oyun</button>
+              <button type="button" className="btn btn-primary" onClick={() => setDialog(null)} data-autofocus>Oynamaya devam et</button>
+            </>
+          }
+        >
+          <p className="callout tone-good"><IconCheck /><span>Tesisin {CONFIG.goals.cpu} çekirdek kapasiteye ve %{CONFIG.goals.reputation} müşteri memnuniyetine ulaştı.</span></p>
+          <p>Gün {snap.day}: {snap.nominal.cpu} çekirdek çalışıyor, memnuniyet {percent(state.reputation / 100)}, kasa {money(state.money)}. Tesisi büyütmeye devam edebilirsin.</p>
+        </Modal>
+      )}
+
+      {dialog?.kind === 'bankrupt' && (
+        <Modal
+          title="Tesis iflas etti" size="sm" alert
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => { setDialog(null); setSlots(readSlots()); setModal('menu'); }}>Kayıt yükle</button>
+              <button type="button" className="btn btn-primary" onClick={startNewGame} data-autofocus>Yeniden başla</button>
+            </>
+          }
+        >
+          <p className="callout tone-danger"><IconWarn /><span>Gün sonunda kasa ekside kaldı ({money(state.money)}). Zaman durdu; ekipman alınıp satılamaz.</span></p>
+          <p>Giderlerin gelirini aştı. Finans ekranındaki son gün raporu nedenini gösterir: genellikle boşta çalışan donanım, yüksek elektrik ya da ayrılan müşterilerin cezası.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+hazir-surum/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+shots/

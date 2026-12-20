@@ -1,0 +1,543 @@
+/**
+ * Oyuncu eylemleri. Her eylem saf bir fonksiyondur:
+ * başarılıysa yeni durumu ve kullanıcıya gösterilecek kısa mesajı,
+ * başarısızsa nedenini döner. Para yalnızca burada ve engine.stepTick içinde değişir.
+ */
+import { evaluateBuild, specFromTemplate } from './build';
+import { findIsp, findPrebuilt, type BuildParts } from './catalog';
+import { CONFIG, objectDef, STAFF, type StaffRole } from './config';
+import { isRack, usedSlots } from './capacity';
+import { activate, fillOffers } from './contracts';
+import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes } from './engine';
+import { PART_LABEL, replaceCost } from './faults';
+import { canPlace, describePlacementFailure } from './grid';
+import { startMission } from './missions';
+import { canAfford, clamp, safe } from './num';
+import { createRng } from './rng';
+import type {
+  ActionResult, Company, GameState, PartKind, PlacedObject, Rot, ServerSpec, ServerUnit, Settings,
+} from './types';
+
+function tl(value: number): string {
+  return `₺${Math.round(safe(value)).toLocaleString('tr-TR')}`;
+}
+
+function fail(reason: string): ActionResult {
+  return { ok: false, reason };
+}
+
+function done(state: GameState, message: string): ActionResult {
+  sanitizeState(state);
+  return { ok: true, state, message };
+}
+
+function notEnoughMoney(price: number, money: number): string {
+  return `Yeterli paran yok: ${tl(price)} gerekli, kasada ${tl(Math.max(0, money))} var.`;
+}
+
+function blocked(state: GameState): string | null {
+  return state.flags.bankrupt ? 'Tesis iflas etti. Yeni oyun başlat ya da bir kayıt yükle.' : null;
+}
+
+/** Serbest modda bütçe sınırsızdır. */
+function affordable(state: GameState, price: number): boolean {
+  return state.mode === 'serbest' || canAfford(state.money, price);
+}
+
+/** Sunucunun geri satış (arızalıysa hurda) değeri. */
+export function serverResaleValue(server: ServerUnit): number {
+  const health = clamp(server.health, 0, 100);
+  if (health <= 0) return Math.round(safe(server.spec.price) * CONFIG.economy.scrapRatio);
+  return Math.round(safe(server.spec.price) * CONFIG.economy.resaleRatio * (health / 100));
+}
+
+/** Nesnenin (içindeki sunucularla birlikte) geri satış değeri. */
+export function objectResaleValue(obj: PlacedObject): number {
+  const def = objectDef(obj.type);
+  const own = def ? Math.round(def.price * CONFIG.economy.resaleRatio) : 0;
+  return own + obj.servers.reduce((sum, s) => sum + serverResaleValue(s), 0);
+}
+
+export function repairCost(server: ServerUnit): number {
+  const missing = 1 - clamp(server.health, 0, 100) / 100;
+  return Math.max(0, Math.round(safe(server.spec.price) * CONFIG.economy.repairRatio * missing));
+}
+
+export function freeSlots(rack: PlacedObject): number {
+  return Math.max(0, safe(objectDef(rack.type)?.slots) - usedSlots(rack));
+}
+
+export function placeObject(prev: GameState, type: string, x: number, z: number, rot: Rot): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const def = objectDef(type);
+  if (!def) return fail('Bilinmeyen nesne türü.');
+  const check = canPlace(prev.objects, type, x, z, rot);
+  if (!check.ok) return fail(describePlacementFailure(check));
+  if (!affordable(prev, def.price)) return fail(notEnoughMoney(def.price, prev.money));
+  const state = cloneState(prev);
+  const obj: PlacedObject = { id: state.nextId++, type: type as PlacedObject['type'], x, z, rot, enabled: true, servers: [] };
+  state.objects.push(obj);
+  state.money -= def.price;
+  state.ledger.purchases += def.price;
+  return done(state, `${objectLabel(obj)} yerleştirildi (−${tl(def.price)}).`);
+}
+
+/**
+ * Nesneyi satıp yeniden almadan başka bir kareye taşır. Ücretsizdir; raftaki sunucular, ayarlar ve arıza kayıtları nesneyle birlikte gider.
+ * Hedef kare, nesnenin şu anki yeriyle çakışabilir (bir kare kaydırma ya da yerinde döndürme).
+ */
+export function moveObject(prev: GameState, id: number, x: number, z: number, rot: Rot): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const current = prev.objects.find((o) => o.id === id);
+  if (!current) return fail('Taşınacak nesne bulunamadı.');
+  if (current.x === x && current.z === z && current.rot === rot) return fail('Nesne zaten burada.');
+  const check = canPlace(prev.objects, current.type, x, z, rot, CONFIG.grid, id);
+  if (!check.ok) return fail(describePlacementFailure(check));
+  const before = objectLabel(current);
+  const state = cloneState(prev);
+  const obj = state.objects.find((o) => o.id === id);
+  if (!obj) return fail('Taşınacak nesne bulunamadı.');
+  obj.x = x;
+  obj.z = z;
+  obj.rot = rot;
+  return done(state, `${before} taşındı: yeni yeri ${objectLabel(obj).split(' ').pop() ?? ''}.`);
+}
+
+export function removeObject(prev: GameState, id: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const index = state.objects.findIndex((o) => o.id === id);
+  const obj = state.objects[index];
+  if (!obj) return fail('Bu nesne artık yok.');
+  const value = objectResaleValue(obj);
+  state.objects.splice(index, 1);
+  state.money += value;
+  state.ledger.resale += value;
+  state.flags.hotRacks = state.flags.hotRacks.filter((r) => r !== id);
+  state.incidents = state.incidents.filter((i) => i.rackId !== id);
+  return done(state, `${objectLabel(obj)} kaldırıldı (+${tl(value)} geri satış).`);
+}
+
+function findRack(state: GameState, rackId: number): PlacedObject | null {
+  const rack = state.objects.find((o) => o.id === rackId);
+  return rack && isRack(rack) ? rack : null;
+}
+
+/** Sunucu takılamıyorsa nedenini, takılabiliyorsa null döner. Arayüz düğmeyi buna göre kapatır. */
+export function installBlocker(state: GameState, rackId: number, spec: ServerSpec, count = 1): string | null {
+  const stop = blocked(state);
+  if (stop) return stop;
+  const rack = findRack(state, rackId);
+  if (!rack) return 'Önce bir raf seç.';
+  const n = Math.max(1, Math.floor(safe(count, 1)));
+  const free = freeSlots(rack);
+  const need = spec.slots * n;
+  if (free < need) {
+    if (free === 0) return 'Rafta boş yuva yok. Bir sunucu sök ya da yeni raf yerleştir.';
+    return n === 1
+      ? `Rafta yer yok: bu sunucu ${spec.slots} yuva ister, ${free} yuva boş.`
+      : `Rafta yer yok: ${n} sunucu ${need} yuva ister, ${free} yuva boş.`;
+  }
+  const total = spec.price * n;
+  if (!affordable(state, total)) return notEnoughMoney(total, state.money);
+  return null;
+}
+
+/** Rafa `count` adet aynı sunucuyu takar (toplu alım). */
+export function installServers(prev: GameState, rackId: number, spec: ServerSpec, count = 1): ActionResult {
+  const reason = installBlocker(prev, rackId, spec, count);
+  if (reason) return fail(reason);
+  const n = Math.max(1, Math.floor(safe(count, 1)));
+  const state = cloneState(prev);
+  const rack = findRack(state, rackId);
+  if (!rack) return fail('Önce bir raf seç.');
+  for (let i = 0; i < n; i++) {
+    const unit: ServerUnit = { id: state.nextId++, spec: structuredClone(spec), enabled: true, health: 100, parts: { disk: 100, fan: 100, psu: 100 }, gen: 0 };
+    if (!state.flags.firstServerDone) {
+      unit.first = true;
+      state.flags.firstServerDone = true;
+    }
+    rack.servers.push(unit);
+  }
+  const total = spec.price * n;
+  state.money -= total;
+  state.ledger.purchases += total;
+  return done(state, n === 1 ? `${spec.name} takıldı (−${tl(total)}).` : `${n} × ${spec.name} takıldı (−${tl(total)}).`);
+}
+
+/** Bir şablonun (hazır ya da oyuncunun kaydettiği) sunucu özelliklerini verir. */
+export function templateSpec(state: GameState, ref: string): ServerSpec | null {
+  const prebuilt = findPrebuilt(ref);
+  if (prebuilt) return specFromTemplate(prebuilt);
+  const saved = state.templates.find((t) => `t${t.id}` === ref);
+  if (!saved) return null;
+  const result = evaluateBuild(saved.build, saved.name, state.settings.realNames);
+  return result.ok ? result.spec : null;
+}
+
+export function installTemplate(prev: GameState, rackId: number, ref: string, count = 1): ActionResult {
+  const spec = templateSpec(prev, ref);
+  if (!spec) return fail('Bu şablon kullanılamıyor: parçaları uyumsuz ya da şablon silinmiş.');
+  return installServers(prev, rackId, spec, count);
+}
+
+/** Yapılandırıcıdan gelen parça listesini doğrular ve rafa takar. Uyumsuzsa ilk nedeni söyler. */
+export function installBuild(prev: GameState, rackId: number, build: BuildParts, name: string, count = 1): ActionResult {
+  const result = evaluateBuild(build, name, prev.settings.realNames);
+  if (!result.ok) return fail(`Bu sistem toplanamaz: ${result.issues[0]?.text ?? 'parçalar uyumsuz.'}`);
+  return installServers(prev, rackId, result.spec, count);
+}
+
+/** Rafın boş yuvalarını (ve bütçeyi) dolduracak kadar sunucu takar. */
+export function fillRack(prev: GameState, rackId: number, ref: string): ActionResult {
+  const spec = templateSpec(prev, ref);
+  if (!spec) return fail('Bu şablon kullanılamıyor.');
+  const rack = findRack(prev, rackId);
+  if (!rack) return fail('Önce bir raf seç.');
+  const bySpace = Math.floor(freeSlots(rack) / spec.slots);
+  const byMoney = prev.mode === 'serbest' ? bySpace : Math.floor((prev.money + 1e-6) / spec.price);
+  const n = Math.min(bySpace, byMoney);
+  if (n < 1) return fail(installBlocker(prev, rackId, spec, 1) ?? 'Bu rafa sunucu sığmıyor.');
+  return installServers(prev, rackId, spec, n);
+}
+
+export function saveTemplate(prev: GameState, name: string, build: BuildParts): ActionResult {
+  const result = evaluateBuild(build, name, prev.settings.realNames);
+  if (!result.ok) return fail(`Uyumsuz sistem şablon olarak kaydedilemez: ${result.issues[0]?.text ?? ''}`);
+  if (prev.templates.length >= 12) return fail('En fazla 12 şablon saklanabilir. Önce birini sil.');
+  const state = cloneState(prev);
+  const clean = result.spec.build ?? build;
+  state.templates.push({ id: state.nextId++, name: result.spec.name, build: clean });
+  return done(state, `"${result.spec.name}" şablon olarak kaydedildi. Artık tek tıkla takabilirsin.`);
+}
+
+export function deleteTemplate(prev: GameState, id: number): ActionResult {
+  const state = cloneState(prev);
+  const index = state.templates.findIndex((t) => t.id === id);
+  const t = state.templates[index];
+  if (!t) return fail('Bu şablon artık yok.');
+  state.templates.splice(index, 1);
+  return done(state, `"${t.name}" şablonu silindi. Takılı sunucular etkilenmez.`);
+}
+
+function findServer(state: GameState, rackId: number, serverId: number): { rack: PlacedObject; server: ServerUnit; index: number } | null {
+  const rack = findRack(state, rackId);
+  if (!rack) return null;
+  const index = rack.servers.findIndex((s) => s.id === serverId);
+  const server = rack.servers[index];
+  return server ? { rack, server, index } : null;
+}
+
+export function removeServer(prev: GameState, rackId: number, serverId: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const found = findServer(state, rackId, serverId);
+  if (!found) return fail('Bu sunucu artık yok.');
+  const value = serverResaleValue(found.server);
+  found.rack.servers.splice(found.index, 1);
+  state.incidents = state.incidents.filter((i) => i.serverId !== serverId);
+  state.money += value;
+  state.ledger.resale += value;
+  return done(state, `${found.server.spec.name} söküldü (+${tl(value)} ${found.server.health > 0 ? 'geri satış' : 'hurda'}).`);
+}
+
+/** Sunucuyu satmak yerine hatıra olarak saklar: raftan çıkar, şirket geçmişinde kalır. */
+export function keepMemento(prev: GameState, rackId: number, serverId: number): ActionResult {
+  const state = cloneState(prev);
+  const found = findServer(state, rackId, serverId);
+  if (!found) return fail('Bu sunucu artık yok.');
+  if (state.mementos.length >= 12) return fail('Hatıra rafı dolu (12). Önce şirket ekranından birini çıkar.');
+  found.rack.servers.splice(found.index, 1);
+  state.incidents = state.incidents.filter((i) => i.serverId !== serverId);
+  const day = dayOf(state.minute);
+  state.mementos.push({
+    name: found.server.spec.name,
+    day,
+    note: found.server.first ? 'Tesisin ilk sunucusu.' : found.server.health <= 0 ? 'Arızalanana kadar çalıştı.' : `Gün ${day} itibarıyla emekli edildi.`,
+  });
+  return done(state, `${found.server.spec.name} hatıra rafına kaldırıldı. Şirket ekranında görebilirsin.`);
+}
+
+export function removeMemento(prev: GameState, index: number): ActionResult {
+  const state = cloneState(prev);
+  const item = state.mementos[index];
+  if (!item) return fail('Bu hatıra artık yok.');
+  state.mementos.splice(index, 1);
+  return done(state, `${item.name} hatıra rafından çıkarıldı.`);
+}
+
+export function toggleServer(prev: GameState, rackId: number, serverId: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const found = findServer(state, rackId, serverId);
+  if (!found) return fail('Bu sunucu artık yok.');
+  const { server } = found;
+  if (server.health <= 0) return fail('Arızalı sunucu açılamaz. Önce onar.');
+  server.enabled = !server.enabled;
+  return done(state, server.enabled ? `${server.spec.name} açıldı.` : `${server.spec.name} kapatıldı: elektrik çekmez, kapasite vermez.`);
+}
+
+/** Bir raftaki tüm sunucuları açar ya da kapatır (toplu işlem). */
+export function setRackPower(prev: GameState, rackId: number, enabled: boolean): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const rack = findRack(state, rackId);
+  if (!rack) return fail('Raf bulunamadı.');
+  let changed = 0;
+  for (const s of rack.servers) {
+    if (s.health > 0 && s.enabled !== enabled) {
+      s.enabled = enabled;
+      changed++;
+    }
+  }
+  if (changed === 0) return fail(enabled ? 'Bu rafta açılacak sunucu yok.' : 'Bu rafta kapatılacak sunucu yok.');
+  return done(state, `${objectLabel(rack)}: ${changed} sunucu ${enabled ? 'açıldı' : 'kapatıldı'}.`);
+}
+
+export function repairServer(prev: GameState, rackId: number, serverId: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const found = findServer(state, rackId, serverId);
+  if (!found) return fail('Bu sunucu artık yok.');
+  const { server } = found;
+  if (server.health >= 100) return fail('Bu sunucunun onarıma ihtiyacı yok.');
+  const cost = repairCost(server);
+  if (!affordable(state, cost)) return fail(notEnoughMoney(cost, state.money));
+  const wasDead = server.health <= 0;
+  server.health = 100;
+  if (wasDead) server.enabled = true;
+  state.money -= cost;
+  state.ledger.repairs += cost;
+  return done(state, `${server.spec.name} onarıldı (−${tl(cost)}).`);
+}
+
+/**
+ * Bir parçayı yenisiyle değiştirir. Parça gerçekten sorunluysa ilgili arıza kapanır;
+ * sağlamsa para boşa gider. Arıza araştırmanın bedeli budur.
+ */
+export function replacePart(prev: GameState, rackId: number, serverId: number, part: PartKind): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const found = findServer(state, rackId, serverId);
+  if (!found) return fail('Bu sunucu artık yok.');
+  const { server, rack } = found;
+  const cost = replaceCost(server, part);
+  if (!affordable(state, cost)) return fail(notEnoughMoney(cost, state.money));
+  const before = safe(server.parts[part], 100);
+  const hadIncident = state.incidents.some((i) => i.serverId === serverId && i.part === part);
+  server.parts[part] = 100;
+  server.gen = safe(server.gen) + 1;
+  state.incidents = state.incidents.filter((i) => !(i.serverId === serverId && i.part === part));
+  state.money -= cost;
+  state.ledger.repairs += cost;
+  const label = PART_LABEL[part].toLocaleLowerCase('tr-TR');
+  const verdict = hadIncident || before < CONFIG.faults.warnBelow
+    ? `Sorunlu ${label} değiştirildi; arıza giderildi`
+    : `Bu ${label} sağlamdı (%${Math.round(before)}); sorun başka yerde olabilir`;
+  return done(state, `${objectLabel(rack)} › ${server.spec.name}: ${verdict} (−${tl(cost)}).`);
+}
+
+/** Oyuncunun teşhisi: doğruysa arıza kaydı "bulundu" olarak işaretlenir. */
+export function diagnose(prev: GameState, incidentId: number, serverId: number, part: PartKind): ActionResult {
+  const state = cloneState(prev);
+  const incident = state.incidents.find((i) => i.id === incidentId);
+  if (!incident) return fail('Bu arıza kaydı kapanmış.');
+  if (incident.serverId !== serverId || incident.part !== part) {
+    return fail('Teşhis tutmadı: bu sunucunun o parçasında belirti yok. Ölçümlere tekrar bak: çıkış sıcaklığı fana, hata oranı diske, dalgalanma güç kaynağına işaret eder.');
+  }
+  incident.diagnosed = true;
+  return done(state, `Doğru teşhis: sorun ${PART_LABEL[part].toLocaleLowerCase('tr-TR')}. Parçayı değiştirebilir ya da teknisyen çağırabilirsin.`);
+}
+
+export function callTechnician(prev: GameState, incidentId: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const incident = state.incidents.find((i) => i.id === incidentId);
+  if (!incident) return fail('Bu arıza kaydı kapanmış.');
+  if (incident.technicianEta !== null) return fail('Bu arıza için teknisyen zaten yolda.');
+  const own = hasStaff(state, 'teknisyen');
+  const fee = own ? 0 : CONFIG.economy.technicianFee;
+  if (!affordable(state, fee)) return fail(notEnoughMoney(fee, state.money));
+  const minutes = technicianMinutes(state);
+  incident.technicianEta = state.minute + minutes;
+  state.money -= fee;
+  state.ledger.repairs += fee;
+  return done(state, `${own ? 'Bakım teknisyenin işe koyuldu (çağrı ücreti yok)' : `Teknisyen çağrıldı (−${tl(fee)})`}. Yaklaşık ${Math.round(minutes / 60)} oyun saatinde sorunu bulup parçayı değiştirecek.`);
+}
+
+/** Soğutucuyu açar ya da kapatır. */
+export function toggleObject(prev: GameState, id: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const obj = state.objects.find((o) => o.id === id);
+  if (!obj) return fail('Bu nesne artık yok.');
+  if (objectDef(obj.type)?.kind !== 'cooler') return fail('Bu nesne açılıp kapatılamaz.');
+  obj.enabled = !obj.enabled;
+  return done(state, obj.enabled ? `${objectLabel(obj)} açıldı.` : `${objectLabel(obj)} kapatıldı: elektrik çekmez, soğutmaz.`);
+}
+
+/** Salondaki tüm soğutucuları birlikte açar ya da kapatır. */
+export function setAllCoolers(prev: GameState, enabled: boolean): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  let changed = 0;
+  for (const obj of state.objects) {
+    if (objectDef(obj.type)?.kind === 'cooler' && obj.enabled !== enabled) {
+      obj.enabled = enabled;
+      changed++;
+    }
+  }
+  if (changed === 0) return fail(enabled ? 'Kapalı soğutucu yok.' : 'Açık soğutucu yok.');
+  return done(state, `${changed} soğutucu ${enabled ? 'açıldı' : 'kapatıldı'}.`);
+}
+
+export function setIspPlan(prev: GameState, planId: string | null): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  if (planId === prev.net.plan) return fail('Bu tarife zaten seçili.');
+  const state = cloneState(prev);
+  if (planId === null) {
+    state.net.plan = null;
+    return done(state, 'İnternet tarifesi iptal edildi. Müşterilere ağ kapasitesi verilemez.');
+  }
+  const plan = findIsp(planId);
+  if (!plan) return fail('Bilinmeyen tarife.');
+  if (!affordable(state, plan.setupFee)) return fail(notEnoughMoney(plan.setupFee, state.money));
+  state.net.plan = plan.id;
+  state.money -= plan.setupFee;
+  state.ledger.fees += plan.setupFee;
+  return done(state, `İnternet tarifesi: ${plan.mbps.toLocaleString('tr-TR')} Mbps, günde ${tl(plan.dailyCost)} (kurulum −${tl(plan.setupFee)}).`);
+}
+
+export function acceptOffer(prev: GameState, offerId: number): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const state = cloneState(prev);
+  const offer = signOffer(state, offerId);
+  if (!offer) return fail('Bu teklif artık geçerli değil.');
+  const text = `${offer.customer} ile ${offer.durationDays} günlük sözleşme başladı: günde ${tl(offer.dailyIncome)}.`;
+  pushLog(state, 'success', text);
+  return done(state, text);
+}
+
+/** Teklifler bugün elle yenilenebilir mi? Değilse neden. */
+export function refreshOffersBlocker(state: GameState): string | null {
+  const stop = blocked(state);
+  if (stop) return stop;
+  if (state.offersRefreshDay === dayOf(state.minute)) return 'Teklifler bugün zaten yenilendi. Yarın tekrar deneyebilirsin.';
+  const cost = CONFIG.economy.refreshOffersCost;
+  if (!affordable(state, cost)) return notEnoughMoney(cost, state.money);
+  return null;
+}
+
+export function refreshOffers(prev: GameState): ActionResult {
+  const reason = refreshOffersBlocker(prev);
+  if (reason) return fail(reason);
+  const state = cloneState(prev);
+  const cost = CONFIG.economy.refreshOffersCost;
+  const day = dayOf(state.minute);
+  const rng = createRng(state.seed);
+  const snap = computeSnapshot(state);
+  const filled = fillOffers(rng, [], state.contracts, state.nextId, {
+    day, nominalCpu: snap.nominal.cpu, nominalGpu: snap.nominal.gpu, reputation: state.reputation,
+  });
+  state.offers = filled.offers;
+  state.nextId = filled.nextId;
+  state.seed = rng.state();
+  state.offersRefreshDay = day;
+  state.money -= cost;
+  state.ledger.fees += cost;
+  return done(state, `Teklifler yenilendi (−${tl(cost)} aracı ücreti).`);
+}
+
+export function acceptMission(prev: GameState): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  if (!prev.missionOffer) return fail('Şu an bekleyen görev teklifi yok.');
+  if (prev.mission) return fail('Aynı anda tek görev yürütülebilir.');
+  const state = cloneState(prev);
+  const offer = state.missionOffer;
+  if (!offer) return fail('Şu an bekleyen görev teklifi yok.');
+  state.mission = startMission(offer, state.minute);
+  state.missionOffer = null;
+  const text = `"${offer.title}" görevi kabul edildi. Hazırlık için ${offer.prepDays} günün var; etkinlik ${offer.eventDays} gün sürecek.`;
+  pushLog(state, 'success', text);
+  return done(state, text);
+}
+
+export function declineMission(prev: GameState): ActionResult {
+  if (!prev.missionOffer) return fail('Şu an bekleyen görev teklifi yok.');
+  const state = cloneState(prev);
+  const title = state.missionOffer?.title ?? '';
+  state.missionOffer = null;
+  state.nextMissionDay = dayOf(state.minute) + CONFIG.missions.gapDays;
+  return done(state, `"${title}" görevi geri çevrildi. Birkaç gün içinde başka bir teklif gelir.`);
+}
+
+export function setCompany(prev: GameState, patch: Partial<Company>): ActionResult {
+  const state = cloneState(prev);
+  if (typeof patch.name === 'string') {
+    const name = patch.name.trim().slice(0, 28);
+    if (name.length < 2) return fail('Şirket adı en az 2 karakter olmalı.');
+    state.company.name = name;
+  }
+  if (typeof patch.color === 'string') state.company.color = patch.color;
+  if (typeof patch.logo === 'string') state.company.logo = patch.logo;
+  return done(state, 'Şirket kimliği güncellendi.');
+}
+
+export function setSettings(prev: GameState, patch: Partial<Settings>): ActionResult {
+  const state = cloneState(prev);
+  if (patch.hintLevel === 0 || patch.hintLevel === 1 || patch.hintLevel === 2) state.settings.hintLevel = patch.hintLevel;
+  if (typeof patch.autoTechnician === 'boolean') state.settings.autoTechnician = patch.autoTechnician;
+  if (typeof patch.realNames === 'boolean') state.settings.realNames = patch.realNames;
+  return done(state, 'Ayar kaydedildi.');
+}
+
+/** Şirket geçmişine oyuncunun kendi notunu ekler (ör. dönüm noktası). */
+export function addMilestone(prev: GameState, title: string, text: string): ActionResult {
+  const state = cloneState(prev);
+  pushChronicle(state, 'donum', title.slice(0, 60), text.slice(0, 200));
+  return done(state, 'Şirket geçmişine eklendi.');
+}
+
+/** Çalışan işe alır: bir kerelik işe alım ücreti, sonra her gün maaş. */
+export function hireStaff(prev: GameState, role: string): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  if (!(role in STAFF)) return fail('Bilinmeyen çalışan rolü.');
+  const key = role as StaffRole;
+  const def = STAFF[key];
+  if (hasStaff(prev, key)) return fail(`${def.name} zaten ekibinde.`);
+  if (!affordable(prev, def.hireFee)) return fail(notEnoughMoney(def.hireFee, prev.money));
+  const state = cloneState(prev);
+  state.staff = [...staffOf(state), key];
+  state.money -= def.hireFee;
+  state.ledger.fees += def.hireFee;
+  const text = `${def.name} işe alındı (−${tl(def.hireFee)}). Maaşı günde ${tl(def.wage)}.`;
+  pushLog(state, 'success', text);
+  return done(state, text);
+}
+
+/** Çalışanı işten çıkarır; maaş ödemesi o andan itibaren durur. */
+export function fireStaff(prev: GameState, role: string): ActionResult {
+  if (!(role in STAFF)) return fail('Bilinmeyen çalışan rolü.');
+  const key = role as StaffRole;
+  if (!hasStaff(prev, key)) return fail(`${STAFF[key].name} ekibinde değil.`);
+  const state = cloneState(prev);
+  state.staff = staffOf(state).filter((r) => r !== key);
+  const text = `${STAFF[key].name} ile yollar ayrıldı. Bu iş yeniden sana kaldı.`;
+  pushLog(state, 'info', text);
+  return done(state, text);
+}

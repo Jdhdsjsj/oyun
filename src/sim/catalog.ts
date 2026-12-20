@@ -1,0 +1,175 @@
+/**
+ * Donanım parça kataloğu — tamamen veri. Arayüz ve simülasyon bu dosyayı okur; içinde kod kuralı yoktur.
+ *
+ * ÖNEMLİ: Buradaki fiyat, güç, kapasite ve ısı değerleri oyun dengesi için uydurulmuş ÖRNEK değerlerdir;
+ * hiçbiri gerçek bir ürünün doğrulanmış özelliği değildir. `real` adları yalnızca tanıdık ürün ailelerini
+ * çağrıştırır; belirli bir modeli temsil etmez. Markalar sahiplerine aittir ve bu oyunla hiçbir ilişkileri,
+ * sponsorlukları ya da onayları yoktur. Oyunda logo ya da ürün görseli kullanılmaz.
+ * Ticari yayın düşünülürse marka adlarının kullanımı ayrıca hukuken değerlendirilmelidir;
+ * o durumda `fict` (kurgusal) ad seti varsayılan yapılabilir (ayarlar → katalog adları).
+ */
+
+export interface PartName {
+  /** Gerçek ürün ailesini çağrıştıran ad. */
+  real: string;
+  /** Kurgusal ad. */
+  fict: string;
+}
+
+export type Socket = 'AM' | 'IN';
+export type RamType = 'DDR4' | 'DDR5';
+
+export interface ChassisPart { id: string; name: PartName; price: number; slots: number; driveBays: number; gpuBays: number; note: string }
+export interface BoardPart { id: string; name: PartName; price: number; socket: Socket; ramType: RamType; ramSlots: number; note: string }
+export interface CpuPart { id: string; name: PartName; price: number; socket: Socket; cores: number; powerKw: number; note: string }
+export interface RamPart { id: string; name: PartName; price: number; type: RamType; gb: number; powerKw: number }
+export interface DrivePart { id: string; name: PartName; price: number; kind: 'ssd' | 'hdd'; tb: number; powerKw: number; note: string }
+export interface GpuPart { id: string; name: PartName; price: number; units: number; powerKw: number; note: string }
+export interface PsuPart { id: string; name: PartName; price: number; capacityKw: number; efficiency: number; redundant: boolean; note: string }
+export interface CoolingPart { id: string; name: PartName; price: number; heatFactor: number; powerKw: number; note: string }
+
+export const SOCKET_LABEL: Record<Socket, PartName> = {
+  AM: { real: 'AMD platformu', fict: 'Atlas platformu' },
+  IN: { real: 'Intel platformu', fict: 'Boreal platformu' },
+};
+
+/** Anakart, fanlar ve denetleyicilerin sabit tüketimi (kW). */
+export const PLATFORM_POWER_KW = 0.08;
+
+export const CHASSIS: readonly ChassisPart[] = [
+  { id: 'c1u', name: { real: '1U kasa', fict: '1U kasa' }, price: 150, slots: 1, driveBays: 4, gpuBays: 0, note: 'İnce; rafa çok sığar, GPU almaz.' },
+  { id: 'c2u', name: { real: '2U kasa', fict: '2U kasa' }, price: 320, slots: 2, driveBays: 12, gpuBays: 2, note: 'Çok disk ve iki hızlandırıcı alır.' },
+  { id: 'c4u', name: { real: '4U GPU kasası', fict: '4U GPU kasası' }, price: 650, slots: 4, driveBays: 8, gpuBays: 4, note: 'Dört hızlandırıcıya kadar; rafta 4 yuva kaplar.' },
+];
+
+export const BOARDS: readonly BoardPart[] = [
+  { id: 'b_am4', name: { real: 'AMD EPYC anakartı (DDR4)', fict: 'Atlas A4 anakart' }, price: 180, socket: 'AM', ramType: 'DDR4', ramSlots: 8, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
+  { id: 'b_am5', name: { real: 'AMD EPYC anakartı (DDR5)', fict: 'Atlas A5 anakart' }, price: 380, socket: 'AM', ramType: 'DDR5', ramSlots: 16, note: '16 bellek yuvası; DDR5.' },
+  { id: 'b_in4', name: { real: 'Intel Xeon anakartı (DDR4)', fict: 'Boreal B4 anakart' }, price: 170, socket: 'IN', ramType: 'DDR4', ramSlots: 8, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
+  { id: 'b_in5', name: { real: 'Intel Xeon anakartı (DDR5)', fict: 'Boreal B5 anakart' }, price: 400, socket: 'IN', ramType: 'DDR5', ramSlots: 16, note: '16 bellek yuvası; DDR5.' },
+];
+
+export const CPUS: readonly CpuPart[] = [
+  { id: 'cpu_am8', name: { real: 'AMD EPYC sınıfı · 8 çekirdek', fict: 'Atlas E8' }, price: 260, socket: 'AM', cores: 8, powerKw: 0.12, note: 'Az tüketir.' },
+  { id: 'cpu_am24', name: { real: 'AMD EPYC sınıfı · 24 çekirdek', fict: 'Atlas E24' }, price: 900, socket: 'AM', cores: 24, powerKw: 0.36, note: 'Çekirdek başına verimli.' },
+  { id: 'cpu_am64', name: { real: 'AMD EPYC sınıfı · 64 çekirdek', fict: 'Atlas E64' }, price: 3200, socket: 'AM', cores: 64, powerKw: 1.08, note: 'Yoğun ve sıcak.' },
+  { id: 'cpu_in8', name: { real: 'Intel Xeon sınıfı · 8 çekirdek', fict: 'Boreal X8' }, price: 240, socket: 'IN', cores: 8, powerKw: 0.13, note: 'En ucuz başlangıç.' },
+  { id: 'cpu_in20', name: { real: 'Intel Xeon sınıfı · 20 çekirdek', fict: 'Boreal X20' }, price: 720, socket: 'IN', cores: 20, powerKw: 0.33, note: 'Orta sınıf.' },
+  { id: 'cpu_in56', name: { real: 'Intel Xeon sınıfı · 56 çekirdek', fict: 'Boreal X56' }, price: 2700, socket: 'IN', cores: 56, powerKw: 1.02, note: 'Ucuz ama çekirdek başına daha çok güç çeker.' },
+];
+
+export const RAMS: readonly RamPart[] = [
+  { id: 'ram4_16', name: { real: 'DDR4 16 GB modül', fict: 'DDR4 16 GB modül' }, price: 60, type: 'DDR4', gb: 16, powerKw: 0.004 },
+  { id: 'ram4_32', name: { real: 'DDR4 32 GB modül', fict: 'DDR4 32 GB modül' }, price: 115, type: 'DDR4', gb: 32, powerKw: 0.005 },
+  { id: 'ram5_32', name: { real: 'DDR5 32 GB modül', fict: 'DDR5 32 GB modül' }, price: 150, type: 'DDR5', gb: 32, powerKw: 0.005 },
+  { id: 'ram5_64', name: { real: 'DDR5 64 GB modül', fict: 'DDR5 64 GB modül' }, price: 290, type: 'DDR5', gb: 64, powerKw: 0.007 },
+];
+
+export const DRIVES: readonly DrivePart[] = [
+  { id: 'ssd1', name: { real: 'Samsung sınıfı SSD · 1 TB', fict: 'Mercan SSD · 1 TB' }, price: 110, kind: 'ssd', tb: 1, powerKw: 0.006, note: 'Dayanıklı.' },
+  { id: 'ssd4', name: { real: 'Samsung sınıfı SSD · 4 TB', fict: 'Mercan SSD · 4 TB' }, price: 390, kind: 'ssd', tb: 4, powerKw: 0.008, note: 'Dayanıklı, hızlı.' },
+  { id: 'hdd8', name: { real: 'Western Digital sınıfı HDD · 8 TB', fict: 'Kaya HDD · 8 TB' }, price: 300, kind: 'hdd', tb: 8, powerKw: 0.009, note: 'TB başına ucuz; daha çabuk yıpranır.' },
+  { id: 'hdd16', name: { real: 'Seagate sınıfı HDD · 16 TB', fict: 'Kaya HDD · 16 TB' }, price: 520, kind: 'hdd', tb: 16, powerKw: 0.011, note: 'En ucuz depolama; daha çabuk yıpranır.' },
+];
+
+export const GPUS: readonly GpuPart[] = [
+  { id: 'gpu_s', name: { real: 'AMD Radeon Pro sınıfı hızlandırıcı', fict: 'Yıldız G4 hızlandırıcı' }, price: 1400, units: 4, powerKw: 0.15, note: 'Giriş seviyesi.' },
+  { id: 'gpu_m', name: { real: 'NVIDIA veri merkezi sınıfı hızlandırıcı', fict: 'Yıldız G10 hızlandırıcı' }, price: 3400, units: 10, powerKw: 0.3, note: 'Dengeli.' },
+  { id: 'gpu_l', name: { real: 'NVIDIA üst sınıf yapay zekâ hızlandırıcısı', fict: 'Yıldız G24 hızlandırıcı' }, price: 8500, units: 24, powerKw: 0.6, note: 'Çok güçlü, çok sıcak.' },
+];
+
+export const PSUS: readonly PsuPart[] = [
+  { id: 'psu045', name: { real: '450 W güç kaynağı', fict: '450 W güç kaynağı' }, price: 90, capacityKw: 0.45, efficiency: 0.9, redundant: false, note: 'Küçük sistemler için.' },
+  { id: 'psu08', name: { real: '800 W güç kaynağı', fict: '800 W güç kaynağı' }, price: 160, capacityKw: 0.8, efficiency: 0.92, redundant: false, note: 'Orta sistemler için.' },
+  { id: 'psu16', name: { real: '1600 W güç kaynağı', fict: '1600 W güç kaynağı' }, price: 330, capacityKw: 1.6, efficiency: 0.94, redundant: false, note: 'Yoğun sistemler için.' },
+  { id: 'psu08r', name: { real: '800 W yedekli güç kaynağı (1+1)', fict: '800 W yedekli güç kaynağı (1+1)' }, price: 300, capacityKw: 0.8, efficiency: 0.92, redundant: true, note: 'Biri arızalanırsa sunucu çalışmaya devam eder.' },
+  { id: 'psu24r', name: { real: '2400 W yedekli güç kaynağı (1+1)', fict: '2400 W yedekli güç kaynağı (1+1)' }, price: 640, capacityKw: 2.4, efficiency: 0.94, redundant: true, note: 'GPU sistemleri için; arızaya dayanıklı.' },
+];
+
+export const COOLINGS: readonly CoolingPart[] = [
+  { id: 'cool_fan', name: { real: 'Yüksek devirli fan seti', fict: 'Yüksek devirli fan seti' }, price: 120, heatFactor: 0.92, powerKw: 0.01, note: 'Isıyı %8 azaltır.' },
+  { id: 'cool_liq', name: { real: 'Kapalı devre sıvı soğutma', fict: 'Kapalı devre sıvı soğutma' }, price: 450, heatFactor: 0.8, powerKw: 0.02, note: 'Isıyı %20 azaltır.' },
+];
+
+export interface BuildParts {
+  chassis: string;
+  board: string;
+  cpu: string;
+  ram: string;
+  ramCount: number;
+  drive: string;
+  driveCount: number;
+  gpu: string | null;
+  gpuCount: number;
+  psu: string;
+  cooling: string | null;
+}
+
+export interface TemplateDef {
+  id: string;
+  name: string;
+  desc: string;
+  build: BuildParts;
+}
+
+/** Hazır sunucular: oyunun kendi şablonları. Oyuncunun kaydettiği şablonlar oyun durumunda tutulur. */
+export const PREBUILT: readonly TemplateDef[] = [
+  {
+    id: 'eco', name: 'Ekonomik Sunucu', desc: 'Ucuz, az tüketir, az iş çıkarır.',
+    build: { chassis: 'c1u', board: 'b_in4', cpu: 'cpu_in8', ram: 'ram4_16', ramCount: 2, drive: 'ssd1', driveCount: 2, gpu: null, gpuCount: 0, psu: 'psu045', cooling: null },
+  },
+  {
+    id: 'bal', name: 'Dengeli Sunucu', desc: 'Yuva başına iyi kapasite, orta tüketim.',
+    build: { chassis: 'c1u', board: 'b_am5', cpu: 'cpu_am24', ram: 'ram5_32', ramCount: 4, drive: 'ssd4', driveCount: 2, gpu: null, gpuCount: 0, psu: 'psu08', cooling: null },
+  },
+  {
+    id: 'perf', name: 'Yüksek Performanslı Sunucu', desc: 'Çok güçlü ve çok sıcak. 2 yuva kaplar.',
+    build: { chassis: 'c2u', board: 'b_am5', cpu: 'cpu_am64', ram: 'ram5_64', ramCount: 6, drive: 'ssd4', driveCount: 3, gpu: null, gpuCount: 0, psu: 'psu16', cooling: null },
+  },
+  {
+    id: 'sto', name: 'Depolama Sunucusu', desc: 'Az işlem gücü, çok disk alanı.',
+    build: { chassis: 'c1u', board: 'b_in4', cpu: 'cpu_in8', ram: 'ram4_16', ramCount: 2, drive: 'hdd8', driveCount: 4, gpu: null, gpuCount: 0, psu: 'psu045', cooling: null },
+  },
+  {
+    id: 'gpu', name: 'GPU Sunucusu', desc: 'Yapay zekâ ve video işleri için iki hızlandırıcı. 2 yuva kaplar.',
+    build: { chassis: 'c2u', board: 'b_am5', cpu: 'cpu_am24', ram: 'ram5_64', ramCount: 4, drive: 'ssd4', driveCount: 2, gpu: 'gpu_m', gpuCount: 2, psu: 'psu16', cooling: null },
+  },
+];
+
+export interface IspPlan {
+  id: string;
+  name: PartName;
+  mbps: number;
+  dailyCost: number;
+  setupFee: number;
+  note: string;
+}
+
+export const ISP_PLANS: readonly IspPlan[] = [
+  { id: 'isp_s', name: { real: 'Fiber 200 Mbps', fict: 'Fiber 200 Mbps' }, mbps: 200, dailyCost: 40, setupFee: 100, note: 'Küçük tesis için yeterli.' },
+  { id: 'isp_m', name: { real: 'Kurumsal 1 Gbps', fict: 'Kurumsal 1 Gbps' }, mbps: 1000, dailyCost: 150, setupFee: 300, note: 'Büyüyen tesis için.' },
+  { id: 'isp_l', name: { real: 'Omurga 10 Gbps', fict: 'Omurga 10 Gbps' }, mbps: 10000, dailyCost: 600, setupFee: 900, note: 'Büyük tesis; çekirdek anahtar gerektirir.' },
+];
+
+function byId<T extends { id: string }>(list: readonly T[], id: string | null | undefined): T | undefined {
+  return id ? list.find((p) => p.id === id) : undefined;
+}
+
+export const findChassis = (id: string): ChassisPart | undefined => byId(CHASSIS, id);
+export const findBoard = (id: string): BoardPart | undefined => byId(BOARDS, id);
+export const findCpu = (id: string): CpuPart | undefined => byId(CPUS, id);
+export const findRam = (id: string): RamPart | undefined => byId(RAMS, id);
+export const findDrive = (id: string): DrivePart | undefined => byId(DRIVES, id);
+export const findGpu = (id: string | null): GpuPart | undefined => byId(GPUS, id);
+export const findPsu = (id: string): PsuPart | undefined => byId(PSUS, id);
+export const findCooling = (id: string | null): CoolingPart | undefined => byId(COOLINGS, id);
+export const findIsp = (id: string | null | undefined): IspPlan | undefined => byId(ISP_PLANS, id);
+export const findPrebuilt = (id: string): TemplateDef | undefined => byId(PREBUILT, id);
+
+/** Katalog adını seçili ad setine göre verir. */
+export function partName(name: PartName, realNames: boolean): string {
+  return realNames ? name.real : name.fict;
+}
+
+export const CATALOG_DISCLAIMER =
+  'Katalogdaki fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur.';

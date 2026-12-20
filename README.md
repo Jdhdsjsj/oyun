@@ -1,0 +1,86 @@
+# SERVERCORE — Veri Merkezi Simülatörü
+
+Gerçek zamanlı 3D bir veri merkezi kurma ve yönetme oyunu. Raf yerleştirir, parçalardan sunucu toplar, ağı ve gücü kurar, müşteri işlerini alır, arızaları araştırır ve tesisi büyütürsün. Tarayıcıda ya da Windows masaüstü uygulaması olarak çalışır; hesap, sunucu ya da dış servis gerektirmez.
+
+## Windows EXE'yi indirme
+
+EXE, bu depodaki **GitHub Actions** iş akışıyla Windows üzerinde derlenir.
+
+1. Depoda **Actions** sekmesini aç, soldan **Windows EXE** iş akışını seç.
+2. Yeşil işaretli en son çalışmayı aç. (Elle başlatmak için **Run workflow** düğmesi.)
+3. Sayfanın altındaki **Artifacts** bölümünden **SERVERCORE-Windows** dosyasını indir, zip'i aç, içindeki `SERVERCORE-…-win-x64.exe` dosyasına çift tıkla.
+
+Uygulama taşınabilirdir: kurulum istemez, terminal ya da geliştirme sunucusu gerekmez. İmzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır" ile açılır.
+
+**Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (`servercore.save.manual.json`, `servercore.save.auto.json`). EXE'yi yenisiyle değiştirmek ya da silmek kayıtlara dokunmaz. Klasörün yolu oyun içinde Menü'de de yazar.
+
+## Yerelde çalıştırma
+
+Node.js 22 gerekir.
+
+```bash
+npm install
+npm run dev          # tarayıcıda geliştirme sürümü (http://localhost:5173)
+npm test             # birim testleri
+npm run typecheck    # tip denetimi
+npm run build        # üretim derlemesi → dist/
+npm run desktop      # derle ve masaüstü penceresinde aç
+npm run dist:win     # Windows'ta: release/ klasörüne taşınabilir EXE üretir
+```
+
+## Nasıl oynanır
+
+1. **Raf yerleştir.** Soldan bir raf seç, sunucu odasında yeşil kareye tıkla (`R` döndürür).
+2. **Sunucu tak.** Rafa tıkla; hazır bir sunucu tak ya da "Parçalardan sunucu topla" ile kendin kur. Uyumsuz parçalar nedeniyle birlikte gösterilir.
+3. **Ağı kur.** Bir ağ anahtarı yerleştir, Ağ penceresinden (`N`) internet tarifesi seç. Ağa bağlı olmayan raf iş alamaz.
+4. **Soğut ve besle.** Soğutucuyu sıcak rafın yanına, güç ünitelerini / UPS'i / jeneratörü enerji odasına koy.
+5. **İş al.** Sözleşmeler (`C`) ekranında her iş türü farklı kaynak ister; tablo neyin eksik olduğunu gösterir.
+6. **Zamanı başlat.** `Boşluk` duraklatır/başlatır, `1` `2` `3` hızı değiştirir.
+
+Diğer kısayollar: `G` ızgara, `H` ısı haritası, `V` tesiste yürü / yönetim kamerası, `T` tesis yönetimi, `F` finans, `M` menü, `Esc` vazgeç.
+Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılır, `Shift` hızlandırır.
+
+### Öne çıkan sistemler
+
+- **Odalar:** Sunucu odası (raf, soğutucu, ağ anahtarı) ve enerji odası (güç ünitesi, UPS, jeneratör); aralarında kapılı cam bölme.
+- **Taşıma:** Seçili nesnede "Taşı" — nesne içindekilerle birlikte, ücretsiz olarak yeni yerine gider.
+- **Sunucu toplama ve şablonlar:** kasa, anakart, işlemci, bellek, disk, ekran kartı, güç kaynağı, ek soğutma; kaydedilen şablonla "Rafı doldur".
+- **Beş iş türü:** web, yapay zekâ, oyun sunucusu, video, bulut yedekleme; her birinin güvenilirlik düzeyi var.
+- **Ağ, güç, soğutma:** internet tarifeleri, anahtar girişleri; şebeke kesintileri, UPS ve jeneratör; ısı haritası.
+- **Arıza araştırma:** disk / fan / güç kaynağı önce belirti verir; üç yardım seviyesi; parçayı kendin değiştir ya da teknisyen çağır.
+- **Hikâyeli görevler:** hazırlık süresi olan özel etkinlikler; sonuç kapasiteye ve kesintisizliğe bağlı.
+- **Ekip (isteğe bağlı):** Satış Temsilcisi kapasiteye sığan teklifleri kendiliğinden imzalar, sığmayanı imzalamaz; Bakım Teknisyeni arızalara çağrı ücreti olmadan müdahale eder.
+- **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
+
+## Kayıt uyumluluğu
+
+Kayıtlar sürüm numarası taşır. Eski (v1) kayıtlar açılırken yeni biçime taşınır: nesneler, sunucular, para, sözleşmeler ve geçmiş korunur; diskteki eski dosya yükleme sırasında değiştirilmez. Oda kuralından önce yanlış odaya konmuş nesneler yerinde kalır ve çalışmaya devam eder. Bozuk kayıt oyunu çökertmez; neden açılamadığı yazılır.
+
+## Proje yapısı
+
+```
+src/sim/      Saf simülasyon: kurallar, ekonomi, ısı, ağ, arıza, görev, kayıt (arayüzden bağımsız, test edilir)
+src/sim/config.ts   Tüm denge değerleri, odalar, çalışanlar
+src/sim/catalog.ts  Parça kataloğu (veri)
+src/game/     Oyun durumu, sabit adımlı saat, kayıt deposu
+src/three/    3D sahne (Three.js): oda, modeller, kamera, yürüyüş
+src/ui/       Arayüz (React)
+src/audio/    Ortam sesi (Web Audio ile üretilir, ses dosyası yok)
+electron/     Masaüstü kabuğu
+tests/        Birim testleri ve üç strateji senaryosu
+tools/        Test koşucusu, tarayıcı içi uçtan uca test, denge aracı
+```
+
+`tools/e2e.mjs` tarayıcı içi uçtan uca testtir; Playwright ve Chrome ister, `npm install` ile gelmez (isteğe bağlı: `npm i -D playwright`, sonra `PLAYWRIGHT_FROM=./node_modules/ CHROME=<chrome yolu> node tools/e2e.mjs`). `tools/build.mjs` ağ erişimi olmayan ortamlar için esbuild ile yedek derleme betiğidir.
+
+## Bilinen sınırlar
+
+- Rafın kapağını açıp parçaları 3D olarak elle takma henüz yok; sunucu toplama şimdilik pencere üzerinden yapılır.
+- Odaların ısısı ortak hesaplanır; duvarlar ısıyı ayırmaz.
+- Ortam sesi isteğe bağlıdır ve varsayılan olarak kapalıdır.
+
+## Donanım adları hakkında
+
+Parça kataloğunda gerçek ürün ailelerinin adları kullanılabilir (Menü'den kurgusal adlara geçilebilir). Fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Logo ve ürün görseli kullanılmaz. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur. Oyunun ticari olarak yayımlanması düşünülürse marka kullanımı ayrıca hukuki incelemeden geçirilmelidir.
+
+Yazı tipi: Fira Sans (SIL Open Font License; `src/fonts/OFL.txt`).

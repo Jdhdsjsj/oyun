@@ -1,0 +1,307 @@
+/**
+ * SERVERCORE — tüm oyun değerleri tek yerde.
+ * Dengeyi değiştirmek için yalnızca bu dosyayı düzenlemek yeterli;
+ * simülasyon kodu buradaki sayıları okur, kendi içinde sabit taşımaz.
+ */
+
+export type ObjectKind = 'rack' | 'cooler' | 'pdu' | 'decor' | 'switch' | 'ups' | 'generator';
+
+export interface ObjectDef {
+  kind: ObjectKind;
+  name: string;
+  desc: string;
+  price: number;
+  /** Izgara ayak izi (döndürülmemiş): w = X yönü, d = Z yönü, kare sayısı. */
+  w: number;
+  d: number;
+  /** Görsel yükseklik (metre). */
+  height: number;
+  /** Günlük bakım gideri (₺). */
+  maintenance: number;
+  slots?: number;
+  coolingKw?: number;
+  radius?: number;
+  powerKw?: number;
+  capacityKw?: number;
+  /** Ağ anahtarı: bağlanabilecek raf sayısı ve toplam bant genişliği (Mbps). */
+  ports?: number;
+  mbps?: number;
+  /** UPS: taşıyabileceği yük (kW) ve tam şarjla dayanma süresi (oyun dakikası). */
+  backupKw?: number;
+  backupMinutes?: number;
+  /** Jeneratör: devreye girme gecikmesi (dakika) ve çalışırken saatlik yakıt gideri. */
+  startDelayMinutes?: number;
+  fuelPerHour?: number;
+}
+
+export const OBJECTS = {
+  rack_s: {
+    kind: 'rack', name: 'Kompakt Raf', desc: '4 yuvalı kısa raf. Ucuz başlangıç.',
+    price: 1500, w: 1, d: 1, height: 1.25, maintenance: 12, slots: 4,
+  },
+  rack_l: {
+    kind: 'rack', name: 'Tam Boy Raf', desc: '12 yuvalı yüksek raf. Yoğun kurulum, yoğun ısı.',
+    price: 4200, w: 1, d: 2, height: 2.1, maintenance: 28, slots: 12,
+  },
+  cool_s: {
+    kind: 'cooler', name: 'Sıra Arası Soğutucu', desc: 'Yakınındaki rafları serinletir. Kısa menzil.',
+    price: 2000, w: 1, d: 1, height: 1.6, maintenance: 25, coolingKw: 5, radius: 3, powerKw: 0.6,
+  },
+  cool_l: {
+    kind: 'cooler', name: 'Hassas Klima', desc: 'Geniş alanı soğutur, çok elektrik çeker.',
+    price: 5200, w: 2, d: 1, height: 1.9, maintenance: 55, coolingKw: 14, radius: 5, powerKw: 1.8,
+  },
+  pdu_s: {
+    kind: 'pdu', name: 'Güç Ünitesi 8 kW', desc: 'Tesisin güç kapasitesine 8 kW ekler.',
+    price: 1800, w: 1, d: 1, height: 1.1, maintenance: 15, capacityKw: 8,
+  },
+  pdu_l: {
+    kind: 'pdu', name: 'Güç Ünitesi 24 kW', desc: 'Tesisin güç kapasitesine 24 kW ekler.',
+    price: 4500, w: 1, d: 1, height: 1.75, maintenance: 35, capacityKw: 24,
+  },
+  cable: {
+    kind: 'decor', name: 'Kablo Kanalı', desc: 'Dekoratif zemin kablo kanalı. Oynanışı etkilemez.',
+    price: 150, w: 1, d: 1, height: 0.16, maintenance: 0,
+  },
+  sw_s: {
+    kind: 'switch', name: 'Ağ Anahtarı 1 Gbps', desc: '8 rafı ağa bağlar. Raflar en yakın boş anahtara kendiliğinden bağlanır.',
+    price: 1200, w: 1, d: 1, height: 1.0, maintenance: 10, ports: 8, mbps: 1000, powerKw: 0.15,
+  },
+  sw_l: {
+    kind: 'switch', name: 'Çekirdek Anahtar 10 Gbps', desc: '24 rafı ağa bağlar; büyük tesisler için.',
+    price: 4800, w: 1, d: 1, height: 1.6, maintenance: 30, ports: 24, mbps: 10000, powerKw: 0.4,
+  },
+  ups: {
+    kind: 'ups', name: 'UPS', desc: 'Kesintide 12 kW yükü 45 dakika taşır; jeneratör devreye girene kadar köprü olur.',
+    price: 3500, w: 1, d: 1, height: 1.3, maintenance: 20, backupKw: 12, backupMinutes: 45,
+  },
+  gen: {
+    kind: 'generator', name: 'Jeneratör', desc: 'Kesintide 20 dakika içinde devreye girer, 30 kW sağlar. Çalışırken yakıt harcar.',
+    price: 9000, w: 2, d: 1, height: 1.5, maintenance: 40, backupKw: 30, startDelayMinutes: 20, fuelPerHour: 45,
+  },
+} as const satisfies Record<string, ObjectDef>;
+
+export type ObjectTypeId = keyof typeof OBJECTS;
+
+export const CONFIG = {
+  /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
+  saveVersion: 2,
+
+  grid: { w: 14, d: 10 },
+
+  time: {
+    /** Bir simülasyon adımı kaç oyun dakikası. */
+    tickMinutes: 10,
+    /** 1× hızda bir oyun günü kaç gerçek saniye sürer. */
+    realSecondsPerDay: 72,
+    /** Tek karede hesaba katılan en uzun gerçek süre (sekme arka plandayken sıçramayı önler). */
+    maxFrameSeconds: 0.25,
+    maxTicksPerFrame: 12,
+    speeds: [0, 1, 2, 4] as const,
+  },
+
+  economy: {
+    startMoney: 14000,
+    /** ₺ / kWh */
+    electricityPrice: 6,
+    /** Kira, güvenlik, internet: her gün sabit. */
+    facilityFeePerDay: 90,
+    /** Sunucuların günlük bakım gideri: fiyatın bu oranı. */
+    serverMaintenanceRatio: 0.009,
+    /** Geri satışta ödenen oran (sunucularda sağlıkla çarpılır). */
+    resaleRatio: 0.5,
+    /** Tam onarım bedeli: fiyatın bu oranı × eksik sağlık. */
+    repairRatio: 0.5,
+    /** Arızalı sunucunun hurda değeri. */
+    scrapRatio: 0.1,
+    refreshOffersCost: 200,
+    startReputation: 60,
+    /** Sağlam bir parçayı değiştirmenin bedeli: sunucu fiyatının bu oranı. */
+    partReplaceRatio: { disk: 0.12, fan: 0.05, psu: 0.09 },
+    /** Teknisyen çağırma ücreti ve işin süresi (oyun dakikası). */
+    technicianFee: 260,
+    technicianMinutes: 240,
+  },
+
+  network: {
+    /** Eski (v1) kayıtlardan gelen tesislere tanınan yerleşik bağlantının hızı (Mbps). */
+    legacyMbps: 300,
+  },
+
+  outage: {
+    /** İlk kesintiden önceki sakin süre ve kesintiler arası ortalama (gün). */
+    firstAfterDays: 6,
+    minGapDays: 8,
+    maxGapDays: 16,
+    minMinutes: 60,
+    maxMinutes: 210,
+    /** Kesinti bu kadar dakika önceden duyurulur. */
+    warningMinutes: 180,
+  },
+
+  faults: {
+    /** Parçaların günlük temel yıpranması (puan). Yük ve sıcaklık bunu artırır. */
+    wearPerDay: { disk: 1.1, fan: 0.9, psu: 0.7 },
+    hddWearMultiplier: 1.6,
+    /** Bu sağlığın altında belirtiler başlar. */
+    warnBelow: 25,
+    /** Arızalı fan sunucunun ısı üretimini bu kadar artırır. */
+    fanFailHeat: 1.6,
+  },
+
+  missions: {
+    firstDay: 3,
+    gapDays: 4,
+    offerDays: 2,
+  },
+
+  power: {
+    /** Güç ünitesi olmadan binanın sağladığı kapasite (kW). */
+    baseCapacityKw: 3,
+    /** Boşta bekleyen sunucunun tam yük tüketimine oranı. */
+    idleDrawRatio: 0.4,
+  },
+
+  thermal: {
+    /** Hiç ısı yokken oda sıcaklığı (°C). */
+    ambient: 21,
+    /** Odanın kendiliğinden attığı ısı (kW). */
+    passiveKw: 1.5,
+    /** Karşılanmayan her kW'ın tüm odayı ısıtma miktarı (°C). */
+    roomRisePerKw: 1.8,
+    /** Bir rafın kendi karesini kW başına ısıtması (°C). */
+    localRisePerKw: 2.4,
+    /** Bir soğutucunun dibindeki kareyi kW başına soğutması (°C). */
+    localCoolPerKw: 1.7,
+    /** Raf ısısının yayıldığı mesafe (kare). */
+    heatReach: 3,
+    /** Soğutucunun oda sıcaklığının altına en fazla inebileceği miktar (°C). */
+    maxLocalCooling: 3,
+    minTemp: 16,
+    maxTemp: 70,
+    /** Sıcaklığın hedefe yaklaşma zaman sabiti (oyun dakikası). */
+    tauMinutes: 60,
+    /** Bu değerin üstü "ılık" uyarısı. */
+    warmAt: 27,
+    /** Performans düşüşü bu sıcaklıkta başlar… */
+    throttleStart: 30,
+    /** …bu sıcaklıkta en düşük değerine iner. */
+    throttleEnd: 40,
+    throttleMin: 0.6,
+    /** throttleEnd üstünde acil kısma. */
+    criticalPerf: 0.5,
+    /** Bu sıcaklığın üstünde sunucu sağlığı azalır. */
+    damageStart: 36,
+    /** damageStart üstündeki her derece için saatlik sağlık kaybı (puan). */
+    damagePerDegHour: 0.25,
+    /** Saatlik sağlık kaybının üst sınırı: en kötü durumda bile oyuncunun tepki verecek zamanı olur. */
+    maxDamagePerHour: 2,
+  },
+
+  health: {
+    /** Bu sağlığın altında sunucu yavaşlar. */
+    degradeBelow: 60,
+    /** Sağlık 0'a yaklaşırken performans çarpanının indiği değer. */
+    minPerf: 0.6,
+  },
+
+  contracts: {
+    /** Günlük gelir = (cpu×cpuRate + gpu×gpuRate + ram×ramRate + storage×storageRate + net×netRate) × marj */
+    cpuRate: 18,
+    gpuRate: 70,
+    ramRate: 1.8,
+    storageRate: 11,
+    netRate: 0.5,
+    offerCount: 4,
+    startSatisfaction: 75,
+    /** Hizmet tamken günlük memnuniyet artışı. */
+    satGainPerDay: 8,
+    /** Hizmet eksikken günlük memnuniyet kaybı = eksik oran × bu değer + taban. */
+    satLossPerDay: 120,
+    satLossBasePerDay: 4,
+    /** Bu oranın üstü "tam hizmet" sayılır. */
+    fullServiceAt: 0.995,
+    /** Müşteri ayrılırsa ceza = günlük gelir × bu değer. */
+    penaltyDays: 2,
+    cancelReputationLoss: 6,
+    /** Memnuniyet bu değerin üstündeyse sözleşme sonunda yarım günlük prim. */
+    bonusSatisfaction: 90,
+    /** İtibarın aktif sözleşmelerin memnuniyetine yaklaşma süresi (gün). */
+    reputationTauDays: 6,
+  },
+
+  goals: {
+    cpu: 500,
+    reputation: 85,
+  },
+
+  limits: {
+    historyDays: 30,
+    logEntries: 40,
+  },
+} as const;
+
+export const TICKS_PER_DAY = Math.round(1440 / CONFIG.time.tickMinutes);
+export const TICK_DAYS = CONFIG.time.tickMinutes / 1440;
+export const TICK_HOURS = CONFIG.time.tickMinutes / 60;
+
+export function objectDef(type: string): ObjectDef | undefined {
+  return Object.prototype.hasOwnProperty.call(OBJECTS, type) ? (OBJECTS as Record<string, ObjectDef>)[type] : undefined;
+}
+
+export const OBJECT_IDS = Object.keys(OBJECTS) as ObjectTypeId[];
+
+/**
+ * Odalar: tesis duvarlarla ayrılmış bölümlerden oluşur. Her oda belirli türde nesneleri kabul eder.
+ * Koordinatlar kare cinsindendir ve uçlar dahildir. Yeni oda eklemek için buraya bir satır ve gerekiyorsa bir duvar eklemek yeterlidir.
+ */
+export interface RoomDef {
+  id: string;
+  name: string;
+  x0: number; x1: number; z0: number; z1: number;
+  kinds: readonly ObjectKind[];
+  hint: string;
+  /** Zemin ve tabela rengi (0xRRGGBB). */
+  color: number;
+}
+
+export const ROOMS: readonly RoomDef[] = [
+  {
+    id: 'sunucu', name: 'Sunucu odası', x0: 0, x1: 9, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor'],
+    hint: 'Raflar, soğutucular ve ağ anahtarları buraya kurulur.', color: 0x3fe0d0,
+  },
+  {
+    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 9, kinds: ['pdu', 'ups', 'generator', 'decor'],
+    hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur.', color: 0xffb547,
+  },
+];
+
+/** Odaları ayıran duvarlar: x = sabit çizgi (kare sınırı), z aralığı ve kapı boşluğu kare sınırı koordinatlarıyla. */
+export const WALLS: readonly { x: number; z0: number; z1: number; door: readonly [number, number] }[] = [
+  { x: 10, z0: 0, z1: 10, door: [4.1, 5.9] },
+];
+
+export function roomAt(x: number, z: number): RoomDef | null {
+  return ROOMS.find((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) ?? null;
+}
+
+export function roomsFor(kind: ObjectKind): RoomDef[] {
+  return ROOMS.filter((r) => r.kinds.includes(kind));
+}
+
+/**
+ * Çalışanlar: isteğe bağlı işe alınır, her gün maaş alır, belirli bir işi oyuncunun yerine yapar.
+ * Yeni bir rol eklemek için buraya bir satır ve motor tarafında rolün işini yazmak yeterlidir.
+ */
+export const STAFF = {
+  satis: {
+    name: 'Satış Temsilcisi', wage: 160, hireFee: 300,
+    desc: 'Her saat teklifleri inceler; kapasitene tam sığanları kendiliğinden imzalar. Kapasite yetmiyorsa imzalamaz.',
+  },
+  teknisyen: {
+    name: 'Bakım Teknisyeni', wage: 220, hireFee: 400,
+    desc: 'Arızalara kendiliğinden ve iki kat hızlı müdahale eder. Çağrı ücreti ödemezsin; yalnızca parça parası kesilir.',
+  },
+} as const;
+export type StaffRole = keyof typeof STAFF;
+export const STAFF_ROLES = Object.keys(STAFF) as StaffRole[];

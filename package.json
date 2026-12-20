@@ -1,0 +1,43 @@
+{
+  "name": "servercore",
+  "productName": "SERVERCORE",
+  "version": "2.0.0",
+  "private": true,
+  "description": "SERVERCORE — 3D veri merkezi kurma ve yönetme simülatörü",
+  "author": "SERVERCORE",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "node tools/test.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "desktop": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.185.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.185.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.3",
+    "vite": "^7.0.0"
+  },
+  "build": {
+    "appId": "com.servercore.simulator",
+    "productName": "SERVERCORE",
+    "asar": true,
+    "files": ["dist/**/*", "electron/**/*", "package.json"],
+    "directories": { "output": "release" },
+    "win": { "target": [{ "target": "portable", "arch": ["x64"] }] },
+    "portable": { "artifactName": "SERVERCORE-${version}-win-x64.exe" }
+  }
+}

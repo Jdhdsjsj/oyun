@@ -1,0 +1,479 @@
+// Tarayıcı içi uçtan uca doğrulama (v2): gerçek fare ve klavye olaylarıyla oynar.
+// Çalıştırma: node tools/e2e.mjs   (önce derle; Playwright + Chrome gerekir)
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { serve } from './serve.mjs';
+
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+// Ortam değişkenleri: PLAYWRIGHT_FROM (playwright'ın kurulu olduğu node_modules), CHROME (tarayıcı yolu), SHOTS (ekran görüntüsü klasörü), DIST.
+const require = createRequire(process.env.PLAYWRIGHT_FROM ?? `${ROOT}/node_modules/`);
+const { chromium } = require('playwright');
+const SHOTS = process.env.SHOTS ?? `${ROOT}/shots`;
+mkdirSync(SHOTS, { recursive: true });
+const V1_SAVE = readFileSync(`${ROOT}/tests/fixtures/save-v1.json`, 'utf8');
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? 'GEÇTİ ' : 'KALDI '} ${name}${detail && !ok ? ` — ${detail}` : ''}`);
+}
+
+const { server, url } = await serve(process.env.DIST ?? `${ROOT}/dist`);
+const browser = await chromium.launch({
+  ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}),
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--no-sandbox',
+    '--disable-background-networking', '--disable-sync', '--disable-component-update', '--no-first-run', '--disable-default-apps'],
+});
+const problems = [];
+async function newPage(width = 1440, height = 900, init) {
+  const context = await browser.newContext({ viewport: { width, height } });
+  if (init) await context.addInitScript(init.fn, init.arg);
+  const page = await context.newPage();
+  page.on('console', (m) => {
+    const t = m.text();
+    if (/ReadPixels|GPU stall|GL Driver Message/.test(t)) return;
+    if (m.type() === 'error' || m.type() === 'warning') problems.push(`[${m.type()}] ${t}`);
+  });
+  page.on('pageerror', (e) => problems.push(`[pageerror] ${e.message}`));
+  await page.goto(url);
+  await page.waitForFunction(() => !!window.__servercore && !!window.__servercore.scene());
+  await page.evaluate(() => window.__servercore.scene().setQuality('low'));
+  return page;
+}
+const G = (page, fn, arg) => page.evaluate(fn, arg);
+const st = (page) => G(page, () => {
+  const s = window.__servercore.store.getSnapshot();
+  const st = s.state;
+  return {
+    money: st.money, minute: st.minute, objects: st.objects.length, speed: s.speed, mode: st.mode,
+    servers: st.objects.reduce((n, o) => n + o.servers.length, 0), contracts: st.contracts.length, service: s.snap.service,
+    net: s.snap.net.capacityMbps, plan: st.net.plan, unconnected: s.snap.net.unconnected.length, templates: st.templates.length,
+    incidents: st.incidents.length, diagnosed: st.incidents.filter((i) => i.diagnosed).length, alerts: s.snap.alertCount,
+    mission: st.mission ? st.mission.title : null, missionOffer: st.missionOffer ? st.missionOffer.title : null,
+    chronicle: st.chronicle.map((c) => c.title), company: st.company, hint: st.settings.hintLevel, realNames: st.settings.realNames,
+    outage: s.snap.power.outage, pf: s.snap.power.factor, cpu: s.snap.nominal.cpu, gpu: s.snap.nominal.gpu, income: s.snap.dailyIncome,
+    version: st.version, legacy: st.net.legacyUplink, mementos: st.mementos.length, day: s.snap.day,
+  };
+});
+/** Durumu doğrudan değiştirir (yalnızca senaryo kurmak için). */
+const patch = (page, fn, arg) => G(page, ([src, arg]) => {
+  const store = window.__servercore.store;
+  const next = structuredClone(store.state);
+  // eslint-disable-next-line no-new-func
+  new Function('s', 'arg', `(${src})(s, arg)`)(next, arg);
+  store.replace(next);
+}, [fn.toString(), arg]);
+const cell = (page, x, z) => G(page, ([x, z]) => window.__servercore.scene().cellToClient(x, z, 0), [x, z]);
+const clickCell = async (page, x, z) => {
+  const p = await cell(page, x, z);
+  await page.mouse.move(p.x, p.y);
+  await page.waitForTimeout(120);
+  await page.mouse.click(p.x, p.y);
+  await page.waitForTimeout(180);
+};
+const place = async (page, type, x, z) => {
+  await page.click(`[data-buy="${type}"]`, { force: true });
+  await clickCell(page, x, z);
+};
+const has = (page, sel) => G(page, (sel) => !!document.querySelector(sel), sel);
+const txt = (page, sel) => G(page, (sel) => document.querySelector(sel)?.textContent ?? '', sel);
+const toasts = (page) => G(page, () => Array.from(document.querySelectorAll('.toast p')).map((p) => p.textContent).join(' | '));
+const closeModal = async (page) => { await page.keyboard.press('Escape'); await page.waitForTimeout(150); };
+const runFor = async (page, ms, speed = '3') => { await page.keyboard.press(speed); await page.waitForTimeout(ms); await page.keyboard.press('0').catch(() => {}); await G(page, () => window.__servercore.store.setSpeed(0)); };
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+
+let page; let s;
+try {
+  // ============================================================ A) Yeni oyun: 6 adımlı kurulum
+  page = await newPage();
+  s = await st(page);
+  check('Yeni oyun: v2 durumu, başlangıç bütçesi, boş oda', s.version === 2 && s.money === 14000 && s.objects === 0 && s.speed === 0, JSON.stringify(s));
+  check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
+  await place(page, 'rack_s', 4, 4);
+  s = await st(page);
+  check('Raf yerleşti ve seçildi', s.objects === 1 && await has(page, '.detail [data-buy-server="eco"]'));
+  await page.click('.detail [data-buy-server="bal"]');
+  await page.click('.detail [data-buy-server="bal"]');
+  s = await st(page);
+  check('Hazır şablondan iki sunucu takıldı', s.servers === 2 && s.cpu === 0, `servers ${s.servers} cpu ${s.cpu}`);
+  check('Ağ yokken raf bağlı değil ve kapasite sayılmaz', s.unconnected === 1 && /ağa bağlı değil/.test(await txt(page, '.detail')));
+  await place(page, 'sw_s', 1, 8);
+  s = await st(page);
+  check('Anahtar yerleşince raf bağlanır', s.unconnected === 0 && s.net === 0, `net ${s.net}`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await page.waitForSelector('[data-plan="isp_s"]');
+  await page.click('[data-plan="isp_s"] button');
+  s = await st(page);
+  check('İnternet tarifesi seçildi: hız ve kurulum ücreti', s.plan === 'isp_s' && s.net === 200 && s.cpu === 48, JSON.stringify({ net: s.net, cpu: s.cpu }));
+  await closeModal(page);
+  await place(page, 'cool_s', 5, 4);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('c');
+  await page.waitForSelector('.offer');
+  const offerInfo = await G(page, () => Array.from(document.querySelectorAll('.offer')).map((o) => ({ id: o.getAttribute('data-offer'), fits: !!o.querySelector('[data-accept]'), rows: o.querySelectorAll('.cmp tbody tr').length, chips: o.querySelector('.chips')?.textContent })));
+  check('Teklifler iş türü, güvenilirlik ve kaynak tablosuyla görünür', offerInfo.length === 4 && offerInfo.every((o) => o.rows >= 3 && /Güvenilirlik/.test(o.chips ?? '')), JSON.stringify(offerInfo));
+  const fit = offerInfo.find((o) => o.fits);
+  check('Kapasiteye sığan en az bir teklif var', !!fit, JSON.stringify(offerInfo));
+  if (fit) await page.click(`[data-offer="${fit.id}"] [data-accept]`);
+  await closeModal(page);
+  s = await st(page);
+  check('Sözleşme kabul edildi, hizmet tam', s.contracts === 1 && s.service === 1 && s.income > 0, JSON.stringify(s));
+  const m0 = s.money;
+  await runFor(page, 2500, '1');
+  s = await st(page);
+  check('Simülasyon çalışınca zaman ve para ilerler', s.minute > 0 && s.money !== m0, `minute ${s.minute}`);
+  await shot(page, 'v2-01-kurulum');
+
+  // ============================================================ B) Sunucu toplama, şablon, toplu kurulum
+  await patch(page, (st) => { st.money = 400000; });
+  await clickCell(page, 4, 4);
+  await page.click('.detail [data-open="builder"]');
+  await page.waitForSelector('.builder');
+  check('Yapılandırıcı açılır, varsayılan kurulum uyumlu', (await G(page, () => document.querySelector('[data-build-ok]')?.getAttribute('data-build-ok'))) === '1');
+  const price0 = await txt(page, '[data-build-price]');
+  await page.selectOption('#f-İşlemci', 'cpu_am64');
+  const issue = await txt(page, '.issues');
+  check('Uyumsuz işlemci nedeniyle birlikte gösterilir', /soket|platform/i.test(issue) && (await G(page, () => document.querySelector('[data-build-ok]')?.getAttribute('data-build-ok'))) === '0', issue);
+  check('Uyumsuzken takma ve kaydetme düğmeleri pasif', (await G(page, () => ['install-build', 'save-template'].every((a) => document.querySelector(`[data-action="${a}"]`)?.getAttribute('aria-disabled') === 'true'))));
+  await page.selectOption('#f-Anakart', 'b_am5');
+  await page.selectOption('#f-Bellek', 'ram5_32');
+  await page.selectOption('#f-Güç-kaynağı', 'psu16');
+  const ok2 = await G(page, () => document.querySelector('[data-build-ok]')?.getAttribute('data-build-ok'));
+  const price1 = await txt(page, '[data-build-price]');
+  check('Uyumlu parçalarla sorun kalkar, toplam fiyat güncellenir', ok2 === '1' && price1 !== price0, `${price0} → ${price1} | ${await txt(page, '.issues')}`);
+  await page.fill('#b-name', 'Atölye Düğümü');
+  await page.click('[data-action="save-template"]');
+  s = await st(page);
+  check('Yapılandırma şablon olarak kaydedildi', s.templates === 1 && /Atölye Düğümü/.test(await toasts(page)), await toasts(page));
+  await shot(page, 'v2-02-yapilandirici');
+  await page.click('[data-action="install-build"]');
+  await page.waitForTimeout(200);
+  s = await st(page);
+  check('Toplanan sunucu rafa takıldı (pencere kapandı)', s.servers === 3 && !(await has(page, '.builder')), `servers ${s.servers}`);
+  await place(page, 'rack_l', 8, 3);
+  const userRef = await G(page, () => Array.from(document.querySelectorAll('.detail [data-template]')).map((e) => e.getAttribute('data-template')).find((r) => /^t\d+$/.test(r)));
+  check('Kayıtlı şablon raf panelinde listelenir', !!userRef);
+  await page.click(`.detail [data-fill="${userRef}"]`);
+  s = await st(page);
+  check('"Rafı doldur" boş yuvaları şablonla doldurur', s.servers === 3 + 12, `servers ${s.servers}`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('t');
+  await page.waitForSelector('[data-facility-rack]');
+  check('Tesis yönetimi rafları ve toplu işlemleri listeler', (await G(page, () => document.querySelectorAll('[data-facility-rack]').length)) === 2);
+  await closeModal(page);
+
+  // ============================================================ B2) Odalar ve taşıma
+  let n0 = (await st(page)).objects;
+  await place(page, 'gen', 3, 7);
+  check('Jeneratör sunucu odasına konamaz; neden söylenir', (await st(page)).objects === n0 && /Yeri: Enerji odası/.test(await toasts(page)), await toasts(page));
+  check('Yerleştirme çubuğu nesnenin odasını söyler', /Yeri: Enerji odası/.test(await txt(page, '.placing')));
+  await page.keyboard.press('Escape');
+  await place(page, 'pdu_s', 10, 7);
+  check('Güç ünitesi enerji odasına yerleşir', (await st(page)).objects === n0 + 1);
+  await page.keyboard.press('Escape');
+  await place(page, 'rack_s', 11, 2);
+  check('Raf enerji odasına konamaz', (await st(page)).objects === n0 + 1 && /Yeri: Sunucu odası/.test(await toasts(page)), await toasts(page));
+  await page.keyboard.press('Escape');
+  await clickCell(page, 4, 4);
+  const rackBefore = await G(page, () => { const st = window.__servercore.store.state; const r = st.objects.find((o) => o.x === 4 && o.z === 4); return { id: r.id, servers: r.servers.map((x) => x.id), money: st.money, count: st.objects.length }; });
+  await page.click('.detail [data-move]');
+  check('Taşıma kipi: çubuk "Taşınıyor" ve "Ücretsiz" der', /Taşınıyor: Kompakt Raf/.test(await txt(page, '.placing')) && /Ücretsiz/.test(await txt(page, '.placing')), await txt(page, '.placing'));
+  await clickCell(page, 5, 4);
+  check('Dolu kareye taşınamaz (soğutucunun üstü)', /Bu alan dolu/.test(await toasts(page)) && (await G(page, (id) => window.__servercore.store.state.objects.find((o) => o.id === id).x, rackBefore.id)) === 4, await toasts(page));
+  await clickCell(page, 2, 7);
+  const rackAfter = await G(page, (id) => { const st = window.__servercore.store.state; const r = st.objects.find((o) => o.id === id); return { x: r.x, z: r.z, servers: r.servers.map((x) => x.id), money: st.money, count: st.objects.length }; }, rackBefore.id);
+  check('Raf sunucularıyla birlikte yeni yerine taşındı; para ve nesne sayısı değişmedi', rackAfter.x === 2 && rackAfter.z === 7 && JSON.stringify(rackAfter.servers) === JSON.stringify(rackBefore.servers) && rackAfter.money === rackBefore.money && rackAfter.count === rackBefore.count, JSON.stringify(rackAfter));
+  check('Taşıma bitince nesne seçili kalır, yerleştirme kipi kapanır', !(await has(page, '.placing')) && /Kompakt Raf/.test(await txt(page, '.detail .panel-title')) && /Sunucu odası/.test(await txt(page, '.detail .panel-sub')));
+  await page.click('.detail [data-move]');
+  await clickCell(page, 4, 4);
+  check('Raf eski yerine geri taşındı', (await G(page, (id) => { const r = window.__servercore.store.state.objects.find((o) => o.id === id); return r.x === 4 && r.z === 4; }, rackBefore.id)));
+  await page.keyboard.press('Escape');
+  const doors = await G(page, () => { const sc = window.__servercore.scene(); return { wall: sc.walkable(3, -3), wallTop: sc.walkable(3, 3.5), door: sc.walkable(3, 0), serverSide: sc.walkable(2.4, 0), energySide: sc.walkable(3.6, 0) }; });
+  check('Odalar arası duvardan geçilmez, kapıdan geçilir', doors.wall === false && doors.wallTop === false && doors.door === true && doors.serverSide === true && doors.energySide === true, JSON.stringify(doors));
+  await shot(page, 'v2-08-odalar');
+
+  // ============================================================ B3) Ekip: isteğe bağlı çalışanlar
+  await page.keyboard.press('t');
+  await page.waitForSelector('[data-hire="satis"]');
+  check('Yeni oyunda çalışan yok; iki rol işe alınabilir', (await G(page, () => window.__servercore.store.state.staff.length)) === 0 && await has(page, '[data-hire="teknisyen"]'));
+  const mHire = (await st(page)).money;
+  await page.click('[data-hire="satis"]');
+  let staffNow = await G(page, () => ({ staff: window.__servercore.store.state.staff, wages: window.__servercore.store.getSnapshot().snap.dailyWages, money: window.__servercore.store.state.money }));
+  check('Satış temsilcisi işe alındı: ücret kesildi, maaş günlük gidere eklendi', staffNow.staff.join() === 'satis' && staffNow.wages === 160 && Math.abs(mHire - staffNow.money - 300) < 1e-6 && await has(page, '[data-fire="satis"]'), JSON.stringify(staffNow));
+  await closeModal(page);
+  // Biri sığan, biri kapasiteyi kat kat aşan iki teklif koy; temsilci yalnızca sığanı imzalamalı.
+  await patch(page, (st) => {
+    const mk = (id, cpu, customer) => ({ id, customer, blurb: '', profile: 'web', req: { cpu, gpu: 0, ram: 8, storage: 1, net: 10 }, dailyIncome: cpu * 20, durationDays: 5, penalty: 500, expiresDay: 99, sla: 0.99 });
+    st.offers = [mk(7001, 30, 'Sığan Müşteri'), mk(7002, 99999, 'Sığmayan Müşteri')];
+  });
+  const cBefore = (await st(page)).contracts;
+  await runFor(page, 4200, '1');
+  const deal = await G(page, () => { const s = window.__servercore.store.state; return { contracts: s.contracts.map((c) => c.customer), offers: s.offers.map((o) => o.customer), service: window.__servercore.store.getSnapshot().snap.service }; });
+  check('Temsilci sığan teklifi kendiliğinden imzaladı', deal.contracts.includes('Sığan Müşteri') && deal.contracts.length === cBefore + 1, JSON.stringify(deal));
+  check('Kapasiteyi aşan teklifi imzalamadı; hizmet tam kaldı', deal.offers.includes('Sığmayan Müşteri') && !deal.contracts.includes('Sığmayan Müşteri') && deal.service === 1, JSON.stringify(deal));
+  await page.keyboard.press('t');
+  await page.waitForSelector('[data-fire="satis"]');
+  await page.click('[data-fire="satis"]');
+  staffNow = await G(page, () => ({ staff: window.__servercore.store.state.staff, wages: window.__servercore.store.getSnapshot().snap.dailyWages }));
+  check('İşten çıkarınca maaş durur', staffNow.staff.length === 0 && staffNow.wages === 0);
+  await closeModal(page);
+  await patch(page, (st) => { st.offers = st.offers.filter((o) => o.id !== 7002); });
+
+  // ============================================================ C) Hikâyeli görev
+  await patch(page, (st) => {
+    st.missionOffer = { id: 9001, defId: 'acilis', title: 'Açılış gecesi', customer: 'Kırlangıç Oyun Atölyesi', story: 'Yeni oyun bu gece yayına giriyor; sunucular ilk saatlerde dolup taşacak.', profile: 'oyun', req: { cpu: 60, gpu: 0, ram: 96, storage: 2, net: 80 }, reward: 7500, prepDays: 3, eventDays: 1, expiresDay: 99 };
+  });
+  await page.keyboard.press('c');
+  await page.waitForSelector('[data-mission="offer"]');
+  const mtxt = await txt(page, '.mission');
+  check('Görev: hikâye, gereksinimler, hazırlık süresi ve ödül gösterilir', /Açılış gecesi/.test(mtxt) && /Hazırlık süresi\s*3 gün/.test(mtxt) && /₺7\.500/.test(mtxt) && /60 çekirdek/.test(mtxt), mtxt.slice(0, 300));
+  await page.click('[data-mission-accept]');
+  s = await st(page);
+  check('Görev kabul edildi', s.mission === 'Açılış gecesi' && s.missionOffer === null && await has(page, '[data-mission="active"]'));
+  await closeModal(page);
+  // Hazırlık süresini kısalt: etkinlik birkaç tik sonra başlasın ve kısa sürsün.
+  await patch(page, (st) => { st.mission.startMinute = st.minute + 20; st.mission.endMinute = st.minute + 20 + 240; });
+  const rep0 = (await G(page, () => window.__servercore.store.state.reputation));
+  await runFor(page, 5200);
+  s = await st(page);
+  const rep1 = (await G(page, () => window.__servercore.store.state.reputation));
+  check('Görev tamamlandı: sonuç şirket geçmişine yazıldı', s.mission === null && s.chronicle.some((t) => /Açılış gecesi — Kusursuz/.test(t)), JSON.stringify(s.chronicle));
+  check('Kusursuz görev itibarı artırır', rep1 > rep0, `${rep0} → ${rep1}`);
+
+  // ============================================================ D) Arıza araştırma
+  await page.click('[data-open="faults"]');
+  await page.waitForSelector('[data-hint="1"]');
+  check('Açık arıza yokken boş durum açıklanır', /Açık arıza yok/.test(await txt(page, '.modal')));
+  await page.click('[data-hint="1"]');
+  await closeModal(page);
+  s = await st(page);
+  check('Yardım seviyesi "Dengeli" seçildi', s.hint === 1);
+  const victim = await G(page, () => {
+    const store = window.__servercore.store;
+    const next = structuredClone(store.state);
+    const rack = next.objects.find((o) => o.type === 'rack_l');
+    rack.servers[2].parts.fan = 25.02;
+    store.replace(next);
+    return { rackId: rack.id, serverId: rack.servers[2].id };
+  });
+  await runFor(page, 2500, '1');
+  s = await st(page);
+  check('Belirti ortaya çıktı: uyarı sayısı ve bildirim', s.incidents === 1 && s.alerts >= 1 && (await txt(page, '[data-alert-count]')) === '1', JSON.stringify({ i: s.incidents, a: s.alerts }));
+  check('Dengeli seviyede teşhis oyuncuya bırakılır', s.diagnosed === 0);
+  await page.click('[data-open="faults"]');
+  await page.waitForSelector('[data-probe]');
+  const itext = await txt(page, '.incident');
+  check('Bildirim rafı söyler ama sunucuyu ve parçayı söylemez', /Tam Boy Raf/.test(itext) && !/\d\. sunucu/.test(itext), itext);
+  const probe = await G(page, () => Array.from(document.querySelectorAll('[data-probe]')).map((tr) => ({ id: Number(tr.getAttribute('data-probe')), bad: Array.from(tr.querySelectorAll('td')).map((td) => td.classList.contains('bad')) })));
+  const flagged = probe.filter((p) => p.bad.some(Boolean));
+  check('Ölçümlerde yalnızca arızalı sunucunun çıkış havası sapar', flagged.length === 1 && flagged[0].id === victim.serverId && flagged[0].bad[0] === true, JSON.stringify(flagged));
+  await shot(page, 'v2-03-ariza');
+  await page.click(`[data-guess="${probe.find((p) => p.id !== victim.serverId).id}:disk"]`);
+  await page.click('[data-action="diagnose"]');
+  check('Yanlış teşhis reddedilir ve ipucu verir', /Teşhis tutmadı/.test(await toasts(page)), await toasts(page));
+  await page.click(`[data-guess="${victim.serverId}:fan"]`);
+  await page.click('[data-action="diagnose"]');
+  s = await st(page);
+  check('Doğru teşhis işaretlenir', s.diagnosed === 1);
+  const mBefore = s.money;
+  await page.click('[data-action="replace"]');
+  s = await st(page);
+  check('Parça değişimi arızayı kapatır ve ücreti keser', s.incidents === 0 && s.money < mBefore && (await txt(page, '[data-alert-count]')) === '0', JSON.stringify({ i: s.incidents, a: s.alerts }));
+  await closeModal(page);
+  // Teknisyen yolu
+  await G(page, (v) => { const store = window.__servercore.store; const next = structuredClone(store.state); next.objects.find((o) => o.id === v.rackId).servers[1].parts.disk = 0.001; store.replace(next); }, victim);
+  await runFor(page, 1500, '1');
+  await page.click('[data-open="faults"]');
+  await page.waitForSelector('[data-action="technician"]');
+  await page.click('[data-action="technician"]');
+  check('Teknisyen çağrıldı', /Teknisyen yolda/.test(await txt(page, '[data-action="technician"]')));
+  await closeModal(page);
+  await runFor(page, 4200);
+  s = await st(page);
+  check('Teknisyen süre sonunda arızayı giderdi', s.incidents === 0, `incidents ${s.incidents}`);
+
+  // ============================================================ E) Kamera geçişi ve birinci şahıs gezinti
+  await page.keyboard.press('Escape');
+  const camBefore = await G(page, () => { const c = window.__servercore.scene().camera.position; return [c.x, c.y, c.z]; });
+  await page.click('[data-toggle="walk"]');
+  let w = await G(page, () => ({ ...window.__servercore.scene().walkInfo(), y: window.__servercore.scene().camera.position.y, fov: window.__servercore.scene().camera.fov }));
+  check('Yürüyüş kamerası: göz hizası, oda içinde', w.on && Math.abs(w.y - 1.62) < 0.01 && Math.abs(w.x) < 7 && Math.abs(w.z) < 5, JSON.stringify(w));
+  await page.waitForTimeout(400);
+  await shot(page, 'v2-04-yuruyus');
+  await page.focus('canvas');
+  await page.keyboard.down('w');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('w');
+  const w2 = await G(page, () => window.__servercore.scene().walkInfo());
+  check('W tuşuyla ileri yürünür', w2.z < w.z - 0.2, `${w.z.toFixed(2)} → ${w2.z.toFixed(2)}`);
+  const walls = await G(page, () => {
+    const sc = window.__servercore.scene();
+    sc.walkStep(['w'], 12); const a = sc.walkInfo();
+    sc.walkStep(['a'], 12); const b = sc.walkInfo();
+    sc.walkStep(['s'], 12); const c = sc.walkInfo();
+    sc.walkStep(['d'], 12); const d = sc.walkInfo();
+    return [a, b, c, d].map((p) => [p.x, p.z]);
+  });
+  check('Duvarlardan geçilemez (oda sınırı)', walls.every(([x, z]) => Math.abs(x) <= 7 && Math.abs(z) <= 5), JSON.stringify(walls));
+  const inside = await G(page, () => {
+    const sc = window.__servercore.scene();
+    const st = window.__servercore.store.state;
+    let bad = 0;
+    // Odanın her yerinde rastgele yürü; hiçbir anda bir nesnenin içinde olma.
+    const keys = [['w'], ['a'], ['s'], ['d'], ['w', 'a'], ['s', 'd'], ['w', 'q'], ['s', 'e']];
+    for (let i = 0; i < 120; i++) {
+      sc.walkStep(keys[i % keys.length], 0.7);
+      const p = sc.walkInfo();
+      for (const o of st.objects) {
+        if (o.type === 'cable') continue;
+        const horizontal = o.rot % 2 === 0;
+        const def = { rack_s: [1, 1], rack_l: [1, 2], cool_s: [1, 1], cool_l: [2, 1], sw_s: [1, 1], sw_l: [1, 1], ups: [1, 1], gen: [2, 1], pdu_s: [1, 1], pdu_l: [1, 1] }[o.type];
+        const wd = horizontal ? def : [def[1], def[0]];
+        const minX = o.x - 7, minZ = o.z - 5;
+        if (p.x > minX + 0.05 && p.x < minX + wd[0] - 0.05 && p.z > minZ + 0.05 && p.z < minZ + wd[1] - 0.05) bad++;
+      }
+    }
+    return bad;
+  });
+  check('Raf ve cihazların içinden geçilemez', inside === 0, `içeride ${inside} kare`);
+  await page.keyboard.press('v');
+  const camAfter = await G(page, () => { const sc = window.__servercore.scene(); const c = sc.camera.position; return { on: sc.walking, pos: [c.x, c.y, c.z], fov: sc.camera.fov }; });
+  check('V ile yönetim kamerasına dönülür, eski bakış geri gelir', !camAfter.on && camAfter.fov === 42 && camAfter.pos.every((v, i) => Math.abs(v - camBefore[i]) < 1e-6), JSON.stringify(camAfter));
+
+  // ============================================================ F) Kesinti, yedek güç, ışıklar
+  await place(page, 'pdu_l', 13, 0);
+  await page.keyboard.press('Escape');
+  check('Güç ünitesiyle güç yeterli hâle gelir', (await st(page)).pf === 1);
+  await patch(page, (st) => { st.power.nextOutage = st.minute + 30; st.power.nextOutageMinutes = 600; });
+  await runFor(page, 2600, '1');
+  s = await st(page);
+  let light = await G(page, () => ({ level: window.__servercore.scene().lightLevel, em: window.__servercore.scene().emergency }));
+  check('Yedek güç yokken kesinti: güç sıfır, hizmet durur, bildirim gelir', s.outage && s.pf === 0 && s.service === 0, JSON.stringify({ o: s.outage, pf: s.pf }));
+  await page.waitForTimeout(1500);
+  light = await G(page, () => ({ level: window.__servercore.scene().lightLevel, em: window.__servercore.scene().emergency }));
+  check('Kesinti ışıklara yansır: acil durum aydınlatması', light.level < 0.3 && light.em > 0.7, JSON.stringify(light));
+  await shot(page, 'v2-05-kesinti');
+  await place(page, 'ups', 12, 8);
+  await place(page, 'ups', 11, 8);
+  await place(page, 'ups', 10, 8);
+  await page.keyboard.press('Escape');
+  check('Kesinti sırasında alınan UPS dolu gelir', (await G(page, () => window.__servercore.store.state.power.upsCharge)) === 1);
+  await runFor(page, 1200, '1');
+  s = await st(page);
+  await page.waitForTimeout(1500);
+  light = await G(page, () => ({ level: window.__servercore.scene().lightLevel, em: window.__servercore.scene().emergency }));
+  check('UPS devreye girince hizmet döner, ışıklar kısık yanar', s.outage && s.pf === 1 && s.service === 1 && light.level > 0.5 && light.level < 0.75 && light.em < 0.3, JSON.stringify({ pf: s.pf, light }));
+  await patch(page, (st) => { st.power.outageEnd = st.minute + 10; });
+  await runFor(page, 1500, '1');
+  s = await st(page);
+  check('Şebeke gelince kesinti biter ve geçmişe yazılır', !s.outage && s.chronicle.some((t) => /Kesinti/.test(t)), JSON.stringify(s.chronicle));
+
+  // ============================================================ G) Şirket kimliği, hatıra, tercihler
+  await page.click('[data-open="company"]');
+  await page.waitForSelector('[data-color="mercan"]');
+  await page.click('[data-color="mercan"]');
+  await page.click('[data-logo="altigen"]');
+  await page.fill('#co-name', 'Kuzey Yıldızı Veri');
+  await page.click('.field-inline button[type="submit"]');
+  s = await st(page);
+  const accent = await G(page, () => window.__servercore.scene().accent);
+  check('Şirket adı, rengi ve logosu değişir; renk sahneye yansır', s.company.name === 'Kuzey Yıldızı Veri' && s.company.color === 'mercan' && s.company.logo === 'altigen' && accent !== 0x3fe0d0, JSON.stringify(s.company));
+  check('Şirket geçmişi görev ve krizi listeler', (await G(page, () => document.querySelectorAll('.chronicle li').length)) >= 2);
+  await shot(page, 'v2-06-sirket');
+  await closeModal(page);
+  check('Alt çubukta yeni şirket adı görünür', /Kuzey Yıldızı Veri/.test(await txt(page, '.quick-company')));
+  await clickCell(page, 4, 4);
+  const firstServer = await G(page, () => document.querySelector('.detail [data-memento]')?.getAttribute('data-memento'));
+  await page.click(`.detail [data-memento="${firstServer}"]`);
+  s = await st(page);
+  check('İlk sunucu hatıra olarak saklandı', s.mementos === 1 && s.servers === 14, `mementos ${s.mementos} servers ${s.servers}`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-pref="realNames"]');
+  const namesBefore = (await st(page)).realNames;
+  await page.click('[data-pref="realNames"]');
+  s = await st(page);
+  check('Gerçek/kurgusal parça adı tercihi değişir', s.realNames === !namesBefore && /gerçek ürün özellikleri değildir/.test(await txt(page, '.modal')), JSON.stringify({ r: s.realNames, t: (await txt(page, '.modal')).slice(0, 120) }));
+  await page.click('[data-pref="sound"]');
+  await page.waitForTimeout(300);
+  const amb = await G(page, () => { const a = window.__servercore.ambience(); return a ? { active: a.active, levels: a.levels } : null; });
+  check('Ortam sesi açılır: ses bağlamı kurulur, seviyeler hesaplanır', !!amb && amb.active && amb.levels.hum > 0 && amb.levels.gen === 0, JSON.stringify(amb));
+  await page.click('[data-pref="sound"]');
+
+  // ============================================================ H) Kaydet → yeni oyun (serbest) → yükle
+  const before = await st(page);
+  await page.click('[data-save]');
+  await page.waitForTimeout(200);
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-new-game]');
+  await page.click('[data-new-game]');
+  await page.waitForSelector('#new-name');
+  await page.fill('#new-name', 'Deneme Sahası');
+  await page.click('[data-mode="serbest"]');
+  await page.click('.modal .btn-danger, .modal [data-confirm]');
+  await page.waitForTimeout(300);
+  s = await st(page);
+  check('Serbest mod: sınırsız bütçe, yeni şirket adı, boş oda', s.mode === 'serbest' && s.money > 9_000_000 && s.objects === 0 && s.company.name === 'Deneme Sahası', JSON.stringify({ mode: s.mode, money: s.money, co: s.company }));
+  check('Serbest mod etiketi görünür', /Serbest mod/.test(await txt(page, '.quick')));
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-load="manual"]');
+  await page.click('[data-load="manual"]');
+  await page.waitForTimeout(300);
+  s = await st(page);
+  check('Kayıt yüklendi: tesis, şablonlar, şirket, geçmiş, hatıra korunur', s.objects === before.objects && s.servers === before.servers && s.templates === 1 && s.company.name === 'Kuzey Yıldızı Veri' && s.mementos === 1 && s.chronicle.length === before.chronicle.length && s.mode === 'kariyer' && Math.abs(s.money - before.money) < 1e-6, JSON.stringify(s));
+  await page.context().close();
+
+  // ============================================================ I) v1 kaydını arayüzden yükleme
+  page = await newPage(1440, 900, { fn: (save) => { if (!localStorage.getItem('servercore.save.manual')) localStorage.setItem('servercore.save.manual', save); }, arg: V1_SAVE });
+  check('Eski kayıt varken açılışta devam seçeneği sunulur', await has(page, '[data-load="manual"]'));
+  await page.click('[data-load="manual"]');
+  await page.waitForTimeout(400);
+  s = await st(page);
+  const v1 = JSON.parse(V1_SAVE).state;
+  check('v1 kaydı v2\'ye taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 2 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
+  check('Taşınan tesis hizmet vermeye devam eder', s.service === 1 && s.income > 0 && s.unconnected === 0);
+  const raw = await G(page, () => JSON.parse(localStorage.getItem('servercore.save.manual')).version);
+  check('Diskteki eski kayıt yükleme sırasında değiştirilmez', raw === 1, `sürüm ${raw}`);
+  await clickCell(page, v1.objects[0].x, v1.objects[0].z);
+  const dtxt = await txt(page, '.detail');
+  check('Taşınan sunucular panelde eski adları ve durumlarıyla görünür', /Ekonomik Sunucu/.test(dtxt) && /Dengeli Sunucu/.test(dtxt), dtxt.slice(0, 200));
+  await runFor(page, 2500, '1');
+  const s2 = await st(page);
+  check('Taşınan oyun oynanmaya devam eder', s2.minute > s.minute && s2.service === 1);
+  await shot(page, 'v2-07-v1-kayit');
+  await page.context().close();
+
+  // ============================================================ J) Bozuk kayıt
+  page = await newPage(1440, 900, { fn: () => localStorage.setItem('servercore.save.manual', '{"app":"servercore","version":2,"state":{"money":"x"'), arg: null });
+  const startTxt = await txt(page, '.modal');
+  check('Bozuk kayıt çökertmez; anlaşılır biçimde bildirilir', /bozuk|okunamadı|yüklenemiyor/i.test(startTxt), startTxt.slice(0, 200));
+  await page.context().close();
+
+  // ============================================================ K) Çözünürlükler
+  for (const [wv, hv] of [[1280, 720], [1366, 768], [1920, 1080], [820, 1180], [390, 844]]) {
+    page = await newPage(wv, hv);
+    const over = await G(page, () => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, canvas: (() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return r.width > 150 && r.height > 150; })() }));
+    check(`${wv}×${hv}: yatay taşma yok, sahne görünür`, over.sw <= over.cw + 1 && over.canvas, JSON.stringify(over));
+    if (wv === 1280) {
+      await page.keyboard.press('m');
+      await page.waitForSelector('[data-open="facility"]');
+      await page.click('.modal [data-open="faults"]');
+      const m = await G(page, () => { const el = document.querySelector('.modal'); const r = el.getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; });
+      check('1280×720: pencereler ekrana sığar', m);
+    }
+    await page.context().close();
+  }
+  check('Tarayıcı konsolunda hata ya da uyarı yok', problems.length === 0, problems.slice(0, 5).join(' || '));
+} catch (err) {
+  check('Senaryo yarıda kesildi', false, String(err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : err));
+  try { await page.screenshot({ path: `${SHOTS}/v2-hata.png` }); } catch { /* yok */ }
+} finally {
+  await browser.close();
+  server.close();
+}
+const failed = results.filter((r) => !r.ok);
+console.log(`\nSONUÇ: ${results.length - failed.length}/${results.length} geçti`);
+process.exit(failed.length === 0 ? 0 : 1);

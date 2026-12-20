@@ -1,0 +1,164 @@
+import type { ReactElement } from 'react';
+import { clock, money } from '../sim/format';
+import { dayOf, minuteOfDay } from '../sim/engine';
+import type { GameState } from '../sim/types';
+import { SLOT_LABEL, type Slot, type SlotRead, storageLocation } from '../game/storage';
+import type { Quality } from '../three/SceneView';
+import { Key, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
+import { IconHelp, IconLoad, IconPlus, IconSave, IconTrash, IconWarn } from './icons';
+
+export interface SlotInfo {
+  slot: Slot;
+  read: SlotRead;
+}
+
+function when(ms: number): string {
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function SlotList({ slots, onLoad, onDelete }: { slots: SlotInfo[]; onLoad: (slot: Slot) => void; onDelete: (slot: Slot) => void }): ReactElement {
+  return (
+    <ul className="slots">
+      {slots.map(({ slot, read }) => (
+        <li key={slot} className={`slot${read.status === 'corrupt' ? ' is-bad' : ''}`} data-slot={slot}>
+          <div className="slot-main">
+            <strong>{SLOT_LABEL[slot]}</strong>
+            {read.status === 'empty' && <span className="slot-sub">Boş</span>}
+            {read.status === 'ok' && (
+              <span className="slot-sub">
+                Gün {dayOf(read.state.minute)} · {clock(minuteOfDay(read.state.minute))} · {money(read.state.money)}
+                {read.savedAt ? ` · ${when(read.savedAt)}` : ''}
+              </span>
+            )}
+            {read.status === 'corrupt' && (
+              <span className="slot-sub slot-error"><IconWarn /> {read.error}</span>
+            )}
+          </div>
+          <div className="slot-actions">
+            {read.status === 'ok' && (
+              <button type="button" className="btn btn-xs" onClick={() => onLoad(slot)} data-load={slot}><IconLoad /> Yükle</button>
+            )}
+            {read.status === 'corrupt' && (
+              <button type="button" className="btn btn-xs btn-danger-ghost" onClick={() => onDelete(slot)}><IconTrash /> Bozuk kaydı sil</button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface Props {
+  slots: SlotInfo[];
+  quality: Quality;
+  canSave: boolean;
+  onSave: () => void;
+  onLoad: (slot: Slot) => void;
+  onDelete: (slot: Slot) => void;
+  onNewGame: () => void;
+  realNames: boolean;
+  sound: boolean;
+  onRealNames: (v: boolean) => void;
+  onSound: (v: boolean) => void;
+  onOpen: (kind: 'company' | 'facility' | 'faults' | 'network') => void;
+  onShowTutorial: () => void;
+  onQuality: (q: Quality) => void;
+  onClose: () => void;
+}
+
+const QUALITY: { id: Quality; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Otomatik', hint: 'Akıcılık düşerse çözünürlüğü ve gölgeleri kendisi kısar.' },
+  { id: 'high', label: 'Yüksek', hint: 'Tam çözünürlük ve gölgeler.' },
+  { id: 'low', label: 'Düşük', hint: 'Düşük çözünürlük, gölge yok. Eski bilgisayarlar için.' },
+];
+
+export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, onShowTutorial, onQuality, onClose }: Props): ReactElement {
+  return (
+    <Modal title="Menü" onClose={onClose} size="md">
+      <section aria-label="Oyun">
+        <h3>Oyun</h3>
+        <div className="menu-actions">
+          <button type="button" className="btn btn-primary" onClick={onSave} disabled={!canSave} data-save><IconSave /> Kaydet</button>
+          <button type="button" className="btn" onClick={onNewGame} data-new-game><IconPlus /> Yeni oyun</button>
+          <button type="button" className="btn" onClick={onShowTutorial}><IconHelp /> Eğitimi göster</button>
+        </div>
+        <p className="note">Oyun her gün sonunda otomatik kaydedilir. {storageLocation()}</p>
+      </section>
+
+      <section aria-label="Kayıtlar">
+        <h3>Kayıtlar</h3>
+        <SlotList slots={slots} onLoad={onLoad} onDelete={onDelete} />
+      </section>
+
+      <section aria-label="Yönetim">
+        <h3>Yönetim</h3>
+        <div className="menu-row">
+          <button type="button" className="btn" onClick={() => onOpen('facility')} data-open="facility">Tesis yönetimi</button>
+          <button type="button" className="btn" onClick={() => onOpen('network')} data-open="network">Ağ</button>
+          <button type="button" className="btn" onClick={() => onOpen('faults')} data-open="faults">Arıza araştırma</button>
+          <button type="button" className="btn" onClick={() => onOpen('company')} data-open="company">Şirket</button>
+        </div>
+      </section>
+
+      <section aria-label="Tercihler">
+        <h3>Tercihler</h3>
+        <label className="check"><input type="checkbox" checked={realNames} onChange={(e) => onRealNames(e.target.checked)} data-pref="realNames" /> Parça adlarında gerçek ürün ailelerini kullan (kapalıyken kurgusal adlar)</label>
+        <p className="note">Değerler oyun dengesi için seçilmiş örneklerdir; gerçek ürün özellikleri değildir. Markalarla bir bağ ya da sponsorluk yoktur.</p>
+        <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Ortam sesi (sunucu uğultusu, kesintide sessizlik, jeneratör)</label>
+      </section>
+
+      <section aria-label="Grafik kalitesi">
+        <h3>Grafik kalitesi</h3>
+        <div className="segmented" role="radiogroup" aria-label="Grafik kalitesi">
+          {QUALITY.map((q) => (
+            <button key={q.id} type="button" role="radio" aria-checked={quality === q.id} className={quality === q.id ? 'is-active' : ''} onClick={() => onQuality(q.id)}>
+              {q.label}
+            </button>
+          ))}
+        </div>
+        <p className="note">{QUALITY.find((q) => q.id === quality)?.hint}</p>
+      </section>
+
+      <section aria-label="Klavye kısayolları">
+        <h3>Kısayollar</h3>
+        <dl className="keys">
+          <div><dt><Key>Boşluk</Key></dt><dd>Duraklat / devam et</dd></div>
+          <div><dt><Key>1</Key> <Key>2</Key> <Key>3</Key></dt><dd>Hız: 1×, 2×, 4×</dd></div>
+          <div><dt><Key>R</Key></dt><dd>Yerleştirirken döndür</dd></div>
+          <div><dt><Key>Esc</Key></dt><dd>Yerleştirmeden çık / seçimi kaldır</dd></div>
+          <div><dt><Key>Delete</Key></dt><dd>Seçili nesneyi kaldır</dd></div>
+          <div><dt><Key>G</Key> <Key>H</Key></dt><dd>Izgara / ısı haritası</dd></div>
+          <div><dt><Key>C</Key> <Key>F</Key> <Key>M</Key></dt><dd>Sözleşmeler / finans / menü</dd></div>
+          <div><dt><Key>←↑↓→</Key> <Key>Enter</Key></dt><dd>3D görünüm odaktayken kare seç, yerleştir</dd></div>
+          <div><dt><Key>W A S D</Key> <Key>Q E</Key> <Key>+ −</Key></dt><dd>Kamerayı kaydır, döndür, yakınlaştır</dd></div>
+        </dl>
+      </section>
+    </Modal>
+  );
+}
+
+export function LogModal({ state, onClose }: { state: GameState; onClose: () => void }): ReactElement {
+  const entries = state.log.slice().reverse();
+  return (
+    <Modal title="Bildirim geçmişi" onClose={onClose} size="md">
+      {entries.length === 0 ? (
+        <p className="empty">Henüz bildirim yok. Uyarılar, sözleşme sonuçları ve gün dönümleri burada listelenir.</p>
+      ) : (
+        <ul className="log">
+          {entries.map((e, i) => (
+            <li key={`${e.minute}-${i}`} className={`sev-${e.severity}`}>
+              <span className="log-icon"><SeverityIcon severity={e.severity} /></span>
+              <span className="log-time">Gün {dayOf(e.minute)} · {clock(minuteOfDay(e.minute))}</span>
+              <span className="log-text"><span className="sr-only">{SEVERITY_LABEL[e.severity]}: </span>{e.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}

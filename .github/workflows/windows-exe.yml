@@ -1,0 +1,63 @@
+name: Windows EXE
+
+# Elle başlatma: GitHub'da Actions > Windows EXE > "Run workflow".
+# Ayrıca main dalına her gönderimde kendiliğinden çalışır.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Derle ve paketle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # Kod imzalama sertifikası yok; imzasız derlenir.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Kaynağı al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Bağımlılıkları kur
+        run: npm install --no-audit --no-fund
+
+      - name: Tip denetimi
+        run: npm run typecheck
+
+      - name: Birim testleri
+        run: npm test
+
+      - name: Üretim derlemesi
+        run: npm run build
+
+      - name: Windows EXE paketle
+        run: npx electron-builder --win portable --x64 --publish never
+
+      - name: EXE dosyasını doğrula
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path release -Filter *.exe -File | Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $exe) { Write-Error 'EXE üretilmedi.'; exit 1 }
+          if ($exe.Length -lt 30MB) { Write-Error "EXE beklenenden küçük: $($exe.Length) bayt."; exit 1 }
+          "EXE: $($exe.Name) — $([math]::Round($exe.Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: EXE dosyasını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: SERVERCORE-Windows
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30
