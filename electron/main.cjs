@@ -38,6 +38,10 @@ async function smokeScript(opts) {
     const bridge = window.servercoreDesktop;
     step('masaüstü kayıt köprüsü', !!bridge && typeof bridge.dir === 'string' && bridge.dir.length > 0, bridge ? bridge.dir : 'yok');
     if (opts && opts.expectSave) step('önceki oturumun kaydı yerinde (yeniden açılışta korunuyor)', !!(bridge && bridge.read('servercore.save.manual')), '');
+    // Kayıt varken oyun açılışta "kayıtlı oyun var" penceresini gösterir; deneme yeni oyunla sürer.
+    const startNew = await until(() => document.querySelector('[data-start-new]'), opts && opts.expectSave ? 6000 : 800);
+    if (opts && opts.expectSave) step('açılışta kayıtlı oyun penceresi gösterildi', !!startNew && !!document.querySelector('[data-load="manual"]'), '');
+    if (startNew) { startNew.click(); await wait(300); }
     const canvas = document.querySelector('canvas');
     const gl = canvas ? canvas.getContext('webgl2') : null;
     let frames = 0;
@@ -60,19 +64,27 @@ async function smokeScript(opts) {
     await until(() => store.state.money === 14000, 6000);
     step('yeni oyun: başlangıç bütçesi ve boş tesis', store.state.money === 14000 && store.state.objects.length === 0 && store.state.minute === 0, `kasa ${store.state.money}`);
 
-    setMoney(12345);
+    // Her denemede farklı bir tutar: önceki oturumdan kalan dosya yanlışlıkla "geçti" saydırmasın.
+    const stamp = 20000 + Math.floor(Math.random() * 70000);
+    setMoney(stamp);
     await openMenu();
     await click('[data-save]');
-    const raw = await until(() => bridge && bridge.read('servercore.save.manual'), 6000);
-    let saved = null;
-    try { saved = JSON.parse(raw); } catch { /* bozuk */ }
-    step('kaydet: kayıt dosyası yazıldı ve okunabiliyor', !!saved && !!saved.state && saved.state.money === 12345, raw ? `${raw.length} bayt` : 'dosya yok');
+    const readSaved = () => { try { const t = bridge.read('servercore.save.manual'); return t && JSON.parse(t).state.money === stamp ? t : null; } catch { return null; } };
+    let raw = await until(readSaved, 1500);
+    if (!raw) {
+      // Yuvada başka bir oyunun kaydı varsa oyun üzerine yazmadan önce sorar.
+      const confirm = await until(() => Array.from(document.querySelectorAll('.modal .btn-danger')).find((b) => /Üzerine yaz/.test(b.textContent || '')), 4000);
+      if (opts && opts.expectSave) step('başka oyunun kaydının üzerine yazmadan önce onay soruldu', !!confirm, '');
+      if (confirm) confirm.click();
+      raw = await until(readSaved, 6000);
+    }
+    step('kaydet: kayıt dosyası yazıldı ve okunabiliyor', !!raw, raw ? `${raw.length} bayt, kasa ${stamp}` : 'bu oturumun kaydı dosyada yok');
 
     setMoney(1);
     await openMenu();
     await click('[data-load="manual"]');
-    await until(() => store.state.money === 12345, 6000);
-    step('yükle: kayıttaki durum geri geldi', store.state.money === 12345, `kasa ${store.state.money}`);
+    await until(() => store.state.money === stamp, 6000);
+    step('yükle: kayıttaki durum geri geldi', store.state.money === stamp, `kasa ${store.state.money}`);
   } catch (err) {
     step('beklenmeyen hata', false, err && err.message ? err.message : String(err));
   }
