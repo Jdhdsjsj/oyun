@@ -6,12 +6,16 @@
  * Sürümler:
  *   v1 — ilk sürüm: dört hazır sunucu türü, üç kaynak (işlem, bellek, depolama).
  *   v2 — parçalardan toplanan sunucular, GPU ve ağ, görevler, arızalar, yedek güç, şirket kimliği.
+ *   v3 — çalışan ayrıntıları, araştırma, felaketler ve güvenlik, müşteri mesajları. v2 kayıtları olduğu gibi açılır;
+ *        eksik alanlar varsayılan değerlerini alır (taşıma hiçbir nesneyi, sözleşmeyi ya da parayı değiştirmez).
  * v1 kayıtları `MIGRATIONS[1]` ile v2'ye taşınır; taşıma hiçbir nesneyi, sözleşmeyi ya da parayı değiştirmez.
  */
 import { evaluateBuild, LEGACY_SPECS } from './build';
 import { findIsp, type BuildParts } from './catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS } from './company';
-import { CONFIG, objectDef, STAFF_ROLES, ROOMS } from './config';
+import { CONFIG, CREW, objectDef, STAFF_ROLES, ROOMS, type StaffRole } from './config';
+import { newCrewMember } from './crew';
+import { researchDef } from './research';
 import { dayOf, emptyLedger, sanitizeState, scheduleOutage, remapTemps } from './engine';
 import { PART_KINDS } from './faults';
 import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
@@ -125,7 +129,7 @@ function migrateV1(raw: unknown): unknown {
 }
 
 /** Eski sürümden bir sonrakine geçişler: anahtar = kaynak sürüm. */
-const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1 };
+const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state };
 
 // ---------------------------------------------------------------- doğrulama
 
@@ -423,6 +427,45 @@ function readIncidents(v: unknown, objects: readonly PlacedObject[]): Incident[]
   return out;
 }
 
+/** Çalışan ayrıntıları: yalnızca ekipteki roller okunur; eksik ya da bozuk alanlar varsayılan değeri alır. */
+function readCrew(v: unknown, staff: readonly StaffRole[]): GameState['crew'] {
+  const raw = isObj(v) ? v : {};
+  const out: GameState['crew'] = {};
+  for (const role of staff) {
+    const m = isObj(raw[role]) ? (raw[role] as Obj) : {};
+    const base = newCrewMember();
+    out[role] = {
+      morale: clamp(safe(m.morale, base.morale), 0, 100),
+      pay: typeof m.pay === 'string' && m.pay in CREW.pay ? (m.pay as keyof typeof CREW.pay) : base.pay,
+      shift: typeof m.shift === 'string' && m.shift in CREW.shift ? (m.shift as keyof typeof CREW.shift) : base.shift,
+      lowTicks: Math.max(0, Math.round(safe(m.lowTicks))),
+      bonusDay: Math.max(0, Math.round(safe(m.bonusDay))),
+    };
+  }
+  return out;
+}
+
+/** Araştırma durumu: tanınmayan, yinelenen ya da ön koşulu eksik konular atılır. */
+function readResearch(v: unknown, minute: number): GameState['research'] {
+  const raw = isObj(v) ? v : {};
+  const done: string[] = [];
+  for (const id of Array.isArray(raw.done) ? raw.done : []) {
+    const def = typeof id === 'string' ? researchDef(id) : undefined;
+    if (!def || done.includes(def.id)) continue;
+    if (def.requires && !done.includes(def.requires)) continue;
+    done.push(def.id);
+  }
+  const a = isObj(raw.active) ? raw.active : null;
+  const def = a && typeof a.id === 'string' ? researchDef(a.id) : undefined;
+  let active: GameState['research']['active'] = null;
+  if (a && def && !done.includes(def.id) && (!def.requires || done.includes(def.requires))) {
+    const startMinute = Math.max(0, Math.round(safe(a.startMinute, minute)));
+    const endMinute = Math.round(safe(a.endMinute, startMinute + def.days * 1440));
+    active = { id: def.id, startMinute, endMinute: Math.max(startMinute, endMinute) };
+  }
+  return { done, active };
+}
+
 /** Ham veriden doğrulanmış bir oyun durumu üretir; yapısal hata varsa SaveError fırlatır. */
 function readState(raw: unknown): GameState {
   if (!isObj(raw)) throw new SaveError('Oyun durumu eksik.');
@@ -467,6 +510,7 @@ function readState(raw: unknown): GameState {
     nextOutageMinutes = planned.minutes;
   }
   const hint = settings.hintLevel === 1 || settings.hintLevel === 2 ? settings.hintLevel : 0;
+  const staff: StaffRole[] = Array.isArray(raw.staff) ? STAFF_ROLES.filter((role) => (raw.staff as unknown[]).includes(role)) : [];
   const state: GameState = {
     version: CONFIG.saveVersion,
     runId: safe(raw.runId, 0) >>> 0,
@@ -505,10 +549,12 @@ function readState(raw: unknown): GameState {
       upsCharge: clamp(safe(power.upsCharge, 1), 0, 1), outageAcc: Math.max(0, safe(power.outageAcc)), outageTicks: Math.max(0, Math.round(safe(power.outageTicks))),
     },
     net: { plan: findIsp(typeof net.plan === 'string' ? net.plan : null)?.id ?? null, legacyUplink: net.legacyUplink === true },
-    settings: { hintLevel: hint, autoTechnician: settings.autoTechnician === true, realNames: settings.realNames !== false },
+    settings: { hintLevel: hint, autoTechnician: settings.autoTechnician === true, realNames: settings.realNames !== false, disasters: settings.disasters !== false },
     // Eski kayıtlarda çalışan listesi yoktur: boş ekip olarak açılır.
-    staff: Array.isArray(raw.staff) ? STAFF_ROLES.filter((role) => (raw.staff as unknown[]).includes(role)) : [],
+    staff,
+    crew: readCrew(raw.crew, staff),
     techRackId: null,
+    research: readResearch(raw.research, minute),
     unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));

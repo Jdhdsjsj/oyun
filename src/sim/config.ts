@@ -89,7 +89,7 @@ export type ObjectTypeId = keyof typeof OBJECTS;
 
 export const CONFIG = {
   /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
-  saveVersion: 2,
+  saveVersion: 3,
 
   grid: { w: 24, d: 10 },
   /** İkinci salon eklenmeden önceki ızgara genişliği; eski kayıtların sıcaklık haritası buna göre taşınır. */
@@ -349,3 +349,43 @@ export const STAFF = {
 export const STAFF_EFFECTS = { satLossFactor: 0.65, satGainFactor: 1.25, electricityFactor: 0.88, assignedWearFactor: 0.5 } as const;
 export type StaffRole = keyof typeof STAFF;
 export const STAFF_ROLES = Object.keys(STAFF) as StaffRole[];
+
+/**
+ * Çalışan derinliği: moral, maaş düzeyi, vardiya ve operasyon odasının sıcaklığı.
+ * Moral, maaşın belirlediği hedefe doğru yavaşça kayar; sıcak oda hedefi düşürür. Verim = moral çarpanı × oda çarpanı.
+ */
+export const CREW = {
+  startMorale: 70,
+  /** Maaş düzeyi: maaş çarpanı ve moralin yaklaştığı değer. */
+  pay: {
+    dusuk: { label: 'Düşük', wage: 0.8, morale: 45 },
+    normal: { label: 'Normal', wage: 1, morale: 70 },
+    yuksek: { label: 'Yüksek', wage: 1.25, morale: 92 },
+  },
+  /** Vardiya: çalışılan saat aralığı [from, to) ve maaş çarpanı. */
+  shift: {
+    tam: { label: '7/24', wage: 1, from: 0, to: 24 },
+    gunduz: { label: 'Gündüz (08–20)', wage: 0.65, from: 8, to: 20 },
+  },
+  /** Moralin hedefe yaklaşma zaman sabiti (gün). */
+  moraleTauDays: 1.5,
+  /** Operasyon odası bu sıcaklığın üstünde "ılık", hotTemp üstünde "sıcak", veryHotTemp üstünde "bunaltıcı" sayılır (°C). */
+  comfortTemp: 26,
+  hotTemp: 30,
+  veryHotTemp: 34,
+  warmMoralePenalty: 15,
+  hotMoralePenalty: 35,
+  /** Moral eşikleri ve verim çarpanları (büyükten küçüğe). */
+  moraleSteps: [[80, 1.1], [50, 1], [25, 0.75], [0, 0.5]],
+  /** Prim: kaç günlük maaş tutarında, morale etkisi ve yeniden verilebilmesi için beklenecek gün. */
+  bonusDays: 2,
+  bonusMorale: 20,
+  bonusCooldownDays: 3,
+  /** Moral bu değerin altında bu kadar oyun saati kalırsa çalışan istifa eder. */
+  quitBelow: 8,
+  quitAfterHours: 12,
+} as const;
+export type PayLevel = keyof typeof CREW.pay;
+export type ShiftId = keyof typeof CREW.shift;
+export const PAY_LEVELS = Object.keys(CREW.pay) as PayLevel[];
+export const SHIFT_IDS = Object.keys(CREW.shift) as ShiftId[];

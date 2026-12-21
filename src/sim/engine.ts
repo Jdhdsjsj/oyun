@@ -15,6 +15,8 @@ import { networkProblem, networkSummary, type NetSummary } from './network';
 import { clamp, ratio, roundMoney, safe } from './num';
 import { isOutage, powerSummary, serverDrawKw, type PowerSummary } from './power';
 import { createRng } from './rng';
+import { opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew } from './crew';
+import { researchMods, solarDailyKwh, stepResearch } from './research';
 import {
   footprintTemperature, healthLossPerHour, relaxTemperatures, roomTemperature, targetTemperatures, tempBand,
   tempPerformance, type CoolSource, type HeatSource, type TempBand,
@@ -81,6 +83,10 @@ export interface Snapshot {
   dailyWages: number;
   /** Güç üniteleri, UPS, jeneratör ve masaların ürettiği ısı (kW). */
   infraHeatKw: number;
+  /** Operasyon odasının ortalama sıcaklığı (°C): çalışanların moralini ve verimini etkiler. */
+  opsTemp: number;
+  /** Rol → şu anki verim (0 = vardiya dışında). Yalnızca ekipteki roller. */
+  staffEff: Partial<Record<StaffRole, number>>;
   dailyNet: number;
   heatSources: HeatSource[];
   coolSources: CoolSource[];
@@ -111,14 +117,22 @@ export function hasStaff(state: Pick<GameState, 'staff'>, role: StaffRole): bool
   return staffOf(state).includes(role);
 }
 
-/** Şebeke elektriğinin birim fiyatı; enerji mühendisi faturayı düşürür. */
-export function electricityPrice(state: Pick<GameState, 'staff'>): number {
-  return CONFIG.economy.electricityPrice * (hasStaff(state, 'enerji') ? STAFF_EFFECTS.electricityFactor : 1);
+type CrewView = Pick<GameState, 'staff' | 'crew' | 'temps' | 'minute'>;
+
+/** Şebeke elektriğinin birim fiyatı; enerji mühendisi (vardiyasındayken, verimi ölçüsünde) faturayı düşürür. */
+export function electricityPrice(state: CrewView): number {
+  return CONFIG.economy.electricityPrice * scaleEffect(STAFF_EFFECTS.electricityFactor, staffEfficiency(state, 'enerji'));
 }
 
-/** Teknisyenin arızayı giderme süresi: kadrolu bakım teknisyeni iki kat hızlıdır. */
-export function technicianMinutes(state: Pick<GameState, 'staff'>): number {
-  return hasStaff(state, 'teknisyen') ? CONFIG.economy.technicianMinutes / 2 : CONFIG.economy.technicianMinutes;
+/** Teknisyenin arızayı giderme süresi: kadrolu bakım teknisyeni (tam verimde) iki kat hızlıdır. */
+export function technicianMinutes(state: CrewView): number {
+  const eff = staffEfficiency(state, 'teknisyen');
+  return eff > 0 ? CONFIG.economy.technicianMinutes / (1 + Math.min(1, eff)) : CONFIG.economy.technicianMinutes;
+}
+
+/** Kadrolu bakım teknisyeni şu an iş başında mı? */
+export function technicianOnDuty(state: CrewView): boolean {
+  return staffEfficiency(state, 'teknisyen') > 0;
 }
 
 /** Teklifi sözleşmeye çevirir (durumu yerinde değiştirir). Oyuncu da satış temsilcisi de bunu kullanır. */
@@ -158,13 +172,13 @@ export function ledgerCashChange(l: DayLedger): number {
   return ledgerOperatingNet(l) - l.purchases + l.resale;
 }
 
-export function dailyMaintenance(objects: readonly PlacedObject[]): number {
+export function dailyMaintenance(objects: readonly PlacedObject[], factor = 1): number {
   let total = 0;
   for (const obj of objects) {
     total += safe(objectDef(obj.type)?.maintenance);
     for (const s of obj.servers) total += safe(s.spec.price) * CONFIG.economy.serverMaintenanceRatio;
   }
-  return total;
+  return total * safe(factor, 1);
 }
 
 const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -235,10 +249,12 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     nextMissionDay: CONFIG.missions.firstDay,
     power: { outageStart: 0, outageEnd: 0, nextOutage: outage.at, nextOutageMinutes: outage.minutes, upsCharge: 1, outageAcc: 0, outageTicks: 0 },
     net: { plan: null, legacyUplink: false },
-    settings: { hintLevel: 0, autoTechnician: false, realNames: true },
+    settings: { hintLevel: 0, autoTechnician: false, realNames: true, disasters: true },
     staff: [],
+    crew: {},
     unlocked: [],
     techRackId: null,
+    research: { done: [], active: null },
   };
 }
 
@@ -262,7 +278,8 @@ export function computeSnapshot(state: GameState): Snapshot {
   const load = utilization(demand, nominal);
   // Güç üniteleri bulundukları karenin sıcaklığına göre kısılır (30 °C üstünde).
   const derate = (o: PlacedObject): number => tempPerformance(footprintTemperature(state.temps, objectFootprint(o)));
-  const power = powerSummary(objects, load, state.power, state.minute, derate);
+  const mods = researchMods(state);
+  const power = powerSummary(objects, load, state.power, state.minute, derate, mods);
   const rackTemp = (o: PlacedObject): number => footprintTemperature(state.temps, objectFootprint(o));
   const effective = effectiveCapacity(objects, rackTemp, power.factor, connected, net.capacityMbps);
   const service = serviceInfo(demand, effective);
@@ -285,7 +302,7 @@ export function computeSnapshot(state: GameState): Snapshot {
     const fp = objectFootprint(obj);
     if (def.kind === 'cooler') {
       if (obj.enabled) {
-        const kw = safe(def.coolingKw) * power.factor;
+        const kw = safe(def.coolingKw) * power.factor * mods.cooling;
         coolingKw += kw;
         coolSources.push({ fp, kw, radius: safe(def.radius, 1) });
       }
@@ -301,9 +318,9 @@ export function computeSnapshot(state: GameState): Snapshot {
       if (safe(s.health) <= 0) failed++;
       if (isRunning(s)) {
         running++;
-        const draw = serverDrawKw(s.spec, load) * power.factor;
+        const draw = serverDrawKw(s.spec, load) * power.factor * mods.serverDraw;
         rackPower += draw;
-        rackHeat += draw * safe(s.spec.heatFactor, 1) * (safe(s.parts.fan, 100) <= 0 ? CONFIG.faults.fanFailHeat : 1);
+        rackHeat += draw * safe(s.spec.heatFactor, 1) * (safe(s.parts.fan, 100) <= 0 ? CONFIG.faults.fanFailHeat : 1) * mods.serverHeat;
       }
     }
     runningServers += running;
@@ -339,7 +356,8 @@ export function computeSnapshot(state: GameState): Snapshot {
     if (def.kind === 'pdu' && pduTotal > 0) kw = IH.pduLoss * power.gridKw * (safe(def.capacityKw) / pduTotal);
     else if (def.kind === 'ups') kw = IH.upsStandbyKw + (upsCount > 0 ? (IH.upsLoss * power.upsKw) / upsCount : 0);
     else if (def.kind === 'generator' && genTotal > 0) kw = IH.generatorLoss * power.generatorKw * (safe(def.backupKw) / genTotal);
-    else if (def.kind === 'desk' && desksLeft > 0) { kw = IH.deskKw; desksLeft--; }
+    if (kw > 0) kw *= mods.infraHeat;
+    if (def.kind === 'desk' && desksLeft > 0) { kw = IH.deskKw; desksLeft--; }
     if (kw > 0) {
       infraHeatKw += kw;
       heatSources.push({ fp: objectFootprint(obj), kw });
@@ -357,11 +375,14 @@ export function computeSnapshot(state: GameState): Snapshot {
   }
   const missionService = state.mission ? contractService(state.mission.req, service.ratios) : 1;
   const avgService = incomeFull > 0 ? clamp(dailyIncome / incomeFull, 0, 1) : missionActive ? missionService : 1;
-  const dailyElectricity = power.gridKw * 24 * electricityPrice(state);
-  const maintenance = dailyMaintenance(objects);
+  // Günlük fatura tahmini: güneş panelleri gün boyunca karşılayabildiği kadarını şebekeden düşer.
+  const dailyElectricity = power.outage ? 0 : Math.max(0, power.consumedKw * 24 - solarDailyKwh(mods.solarPeakKw, power.consumedKw)) * electricityPrice(state);
+  const maintenance = dailyMaintenance(objects, mods.maintenance);
   const dailyFacility = CONFIG.economy.facilityFeePerDay;
   const dailyInternet = safe(findIsp(state.net.plan)?.dailyCost);
-  const dailyWages = staffOf(state).reduce((sum, role) => sum + STAFF[role].wage, 0);
+  const dailyWages = staffOf(state).reduce((sum, role) => sum + staffWage(state, role), 0);
+  const staffEff: Partial<Record<StaffRole, number>> = {};
+  for (const role of staffOf(state)) staffEff[role] = staffEfficiency(state, role);
   const hasRacks = objects.some(isRack);
   const netProblem = networkProblem(net, hasRacks);
   const openIncidents = state.incidents.length;
@@ -395,6 +416,8 @@ export function computeSnapshot(state: GameState): Snapshot {
     dailyInternet,
     dailyWages,
     infraHeatKw,
+    opsTemp: opsRoomTemp(state.temps),
+    staffEff,
     dailyNet: dailyIncome - dailyElectricity - maintenance - dailyFacility - dailyInternet - dailyWages,
     heatSources, coolSources,
   };
@@ -450,6 +473,8 @@ export function sanitizeState(state: GameState): void {
     c.earned = Math.max(0, safe(c.earned));
   }
   state.power.upsCharge = clamp(state.power.upsCharge, 0, 1);
+  if (typeof state.crew !== 'object' || state.crew === null) state.crew = {};
+  for (const member of Object.values(state.crew)) if (member) member.morale = clamp(safe(member.morale, 70), 0, 100);
   const l = state.ledger as unknown as Record<string, number>;
   for (const key of Object.keys(l)) l[key] = safe(l[key]);
 }
@@ -517,6 +542,13 @@ export function stepTick(prev: GameState): StepResult {
   const target = targetTemperatures(snap.heatSources, snap.coolSources, CONFIG.grid, ROOM_MAP);
   state.temps = relaxTemperatures(state.temps, target, tick);
 
+  // 1b) Ekip: moral güncellenir; morali dipte kalan çalışan istifa eder.
+  for (const role of stepCrew(state)) {
+    notice(state, events, 'danger', `${STAFF[role].name} istifa etti: morali uzun süredir çok düşüktü. Maaşı, vardiyayı ve operasyon odasının sıcaklığını gözden geçir.`);
+  }
+  const techEff = staffEfficiency(state, 'teknisyen');
+  const wearFactor = researchMods(state).wear;
+
   // 2) Sağlık: sıcak rafta çalışan sunucular yıpranır; parçalar zamanla eskir.
   let maxTemp: number = CONFIG.thermal.minTemp;
   const stillHot: number[] = [];
@@ -538,15 +570,15 @@ export function stepTick(prev: GameState): StepResult {
       for (const part of PART_KINDS) {
         const before = safe(s.parts[part], 100);
         if (before <= 0) continue;
-        const care = hasStaff(state, 'teknisyen') && state.techRackId === obj.id ? STAFF_EFFECTS.assignedWearFactor : 1;
-        const after = clamp(before - wearPerTick(s, part, snap.load, temp) * care, 0, 100);
+        const care = state.techRackId === obj.id ? scaleEffect(STAFF_EFFECTS.assignedWearFactor, Math.min(1, techEff)) : 1;
+        const after = clamp(before - wearPerTick(s, part, snap.load, temp) * care * wearFactor, 0, 100);
         s.parts[part] = after;
         const warn = CONFIG.faults.warnBelow;
         const existing = state.incidents.find((i) => i.serverId === s.id && i.part === part);
         const ctx = { rackLabel: objectLabel(obj), serverIndex: index + 1, serverName: s.spec.name, health: after };
         if (before >= warn && after < warn && !existing) {
           const incident = { id: state.nextId++, part, rackId: obj.id, serverId: s.id, startedMinute: state.minute, failed: false, diagnosed: state.settings.hintLevel === 0, technicianEta: null as number | null };
-          if (hasStaff(state, 'teknisyen')) {
+          if (techEff > 0) {
             incident.technicianEta = state.minute + technicianMinutes(state);
           } else if (state.settings.autoTechnician) {
             incident.technicianEta = state.minute + CONFIG.economy.technicianMinutes;
@@ -554,13 +586,13 @@ export function stepTick(prev: GameState): StepResult {
             state.ledger.repairs += CONFIG.economy.technicianFee;
           }
           state.incidents.push(incident);
-          notice(state, events, 'warn', incidentText(incident, ctx, state.settings.hintLevel) + (incident.technicianEta ? (hasStaff(state, 'teknisyen') ? ' Bakım teknisyenin ilgileniyor.' : ` Teknisyen yola çıktı (${tl(CONFIG.economy.technicianFee)}).`) : ''), state.settings.hintLevel < 2 ? obj.id : undefined);
+          notice(state, events, 'warn', incidentText(incident, ctx, state.settings.hintLevel) + (incident.technicianEta ? (techEff > 0 ? ' Bakım teknisyenin ilgileniyor.' : ` Teknisyen yola çıktı (${tl(CONFIG.economy.technicianFee)}).`) : ''), state.settings.hintLevel < 2 ? obj.id : undefined);
         }
         if (after <= 0) {
           const incident = existing ?? { id: state.nextId++, part, rackId: obj.id, serverId: s.id, startedMinute: state.minute, failed: false, diagnosed: state.settings.hintLevel === 0, technicianEta: null as number | null };
           if (!existing) state.incidents.push(incident);
           incident.failed = true;
-          if (hasStaff(state, 'teknisyen') && incident.technicianEta === null) {
+          if (techEff > 0 && incident.technicianEta === null) {
             incident.technicianEta = state.minute + technicianMinutes(state);
           } else if (state.settings.autoTechnician && incident.technicianEta === null) {
             incident.technicianEta = state.minute + CONFIG.economy.technicianMinutes;
@@ -594,6 +626,8 @@ export function stepTick(prev: GameState): StepResult {
       const rack = state.objects.find((o) => o.id === inc.rackId);
       const server = rack?.servers.find((s) => s.id === inc.serverId);
       if (!rack || !server) continue; // Sunucu söküldüyse arıza kaydı da kapanır.
+      // Kadrolu teknisyen iş başına geldiğinde (vardiya başı, yeni işe alım) bekleyen arızaları üstlenir.
+      if (inc.technicianEta === null && techEff > 0) inc.technicianEta = state.minute + technicianMinutes(state);
       if (inc.technicianEta !== null && state.minute + tick >= inc.technicianEta) {
         // İşçilik çağrı ücretinde (ya da maaşta); değişen parçanın bedeli ayrıca kesilir.
         const partCost = replaceCost(server, inc.part);
@@ -632,7 +666,10 @@ export function stepTick(prev: GameState): StepResult {
   state.money -= elecServers + elecCooling + maintenance + facility + internet + fuel + wages;
 
   // 3a) Satış temsilcisi: saat başında teklifleri inceler, kapasiteye tam sığanları imzalar.
-  if (hasStaff(state, 'satis') && state.minute % 60 === 0 && !snap.power.outage) {
+  const salesEff = staffEfficiency(state, 'satis');
+  // Verimi düşük temsilci teklifleri daha seyrek inceler (saatte bir yerine iki ya da üç saatte bir).
+  const salesEvery = salesEff >= 1 ? 60 : salesEff >= 0.75 ? 120 : 180;
+  if (salesEff > 0 && state.minute % salesEvery === 0 && !snap.power.outage) {
     for (const offer of state.offers.slice()) {
       const now = computeSnapshot(state);
       // Kabul edilmiş ama henüz başlamamış görevin isteyeceği kapasite ayrılır.
@@ -657,6 +694,7 @@ export function stepTick(prev: GameState): StepResult {
 
   // 4) Sözleşmeler: ödeme, memnuniyet, bitiş ve fesih.
   const endMinute = state.minute + tick;
+  const careEff = staffEfficiency(state, 'musteri');
   const remaining: typeof state.contracts = [];
   for (const c of state.contracts) {
     const service = snap.contractService[c.id] ?? 1;
@@ -666,7 +704,7 @@ export function stepTick(prev: GameState): StepResult {
     c.earned += pay;
     const nextSat = nextSatisfaction(c.satisfaction, service, TICK_DAYS, c.sla);
     // Müşteri temsilcisi düşüşü yavaşlatır, toparlanmayı hızlandırır.
-    const care = !hasStaff(state, 'musteri') ? 1 : nextSat < c.satisfaction ? STAFF_EFFECTS.satLossFactor : STAFF_EFFECTS.satGainFactor;
+    const care = scaleEffect(nextSat < c.satisfaction ? STAFF_EFFECTS.satLossFactor : STAFF_EFFECTS.satGainFactor, careEff);
     c.satisfaction = clamp(c.satisfaction + (nextSat - c.satisfaction) * care, 0, 100);
     if (c.satisfaction <= 0) {
       state.money -= c.penalty;
@@ -803,6 +841,13 @@ export function stepTick(prev: GameState): StepResult {
       P.nextOutage = next.at;
       P.nextOutageMinutes = next.minutes;
     }
+  }
+
+  // 6c) Araştırma: süresi dolan konu tamamlanır.
+  const researched = stepResearch(state, endMinute);
+  if (researched) {
+    notice(state, events, 'success', `Araştırma tamamlandı: ${researched.name}. ${researched.desc}`);
+    pushChronicle(state, 'donum', `Araştırma: ${researched.name}`, researched.desc);
   }
 
   // 7) Zaman ve gün dönümü.

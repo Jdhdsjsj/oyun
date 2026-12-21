@@ -64,7 +64,7 @@ test('kaydet → yükle: tesis, sözleşmeler ve tüm yeni sistemler birebir kor
   assert.deepEqual(runTicks(loaded.state, 300).state, runTicks(state, 300).state, 'yüklenen oyun aynı şekilde devam eder');
 });
 
-test('v1 kaydı v2\'ye taşınır: nesneler, sunucular, para, sözleşmeler ve geçmiş korunur', () => {
+test('v1 kaydı güncel sürüme taşınır: nesneler, sunucular, para, sözleşmeler ve geçmiş korunur', () => {
   const v1 = JSON.parse(FIXTURE_V1) as { version: number; state: Record<string, any> };
   assert.equal(v1.version, 1);
   const r = parseSave(FIXTURE_V1);
@@ -72,7 +72,7 @@ test('v1 kaydı v2\'ye taşınır: nesneler, sunucular, para, sözleşmeler ve g
   if (!r.ok) return;
   assert.equal(r.migratedFrom, 1);
   const s = r.state;
-  assert.equal(s.version, 2);
+  assert.equal(s.version, CONFIG.saveVersion);
   assert.equal(s.money, v1.state.money);
   assert.equal(s.minute, v1.state.minute);
   assert.equal(s.reputation, v1.state.reputation);

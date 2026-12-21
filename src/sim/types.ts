@@ -1,4 +1,4 @@
-import type { StaffRole } from './config';
+import type { PayLevel, ShiftId, StaffRole } from './config';
 import type { BuildParts } from './catalog';
 import type { ObjectTypeId } from './config';
 
@@ -195,6 +195,26 @@ export interface Settings {
   autoTechnician: boolean;
   /** Katalogda gerçek marka aileleri mi, kurgusal adlar mı görünsün. */
   realNames: boolean;
+  /** Felaketler (yangın, su baskını, saldırı, hırsızlık) açık mı. */
+  disasters: boolean;
+}
+
+/** Bir çalışanın kişisel durumu (rol başına bir kişi). */
+export interface CrewMember {
+  /** 0–100 */
+  morale: number;
+  pay: PayLevel;
+  shift: ShiftId;
+  /** Moralin istifa eşiğinin altında geçirdiği adım sayısı. */
+  lowTicks: number;
+  /** Son primin verildiği gün (hiç verilmediyse 0). */
+  bonusDay: number;
+}
+
+/** Araştırma durumu: tamamlanan konular ve (varsa) süren araştırma. */
+export interface ResearchState {
+  done: string[];
+  active: { id: string; startMinute: number; endMinute: number } | null;
 }
 
 export type GameMode = 'kariyer' | 'serbest';
@@ -300,10 +320,13 @@ export interface GameState {
   settings: Settings;
   /** İşe alınmış çalışanların rolleri. */
   staff: StaffRole[];
+  /** Çalışanların moral, maaş ve vardiya bilgisi (yalnızca işe alınmış roller). */
+  crew: Partial<Record<StaffRole, CrewMember>>;
   /** Satın alınarak açılmış odaların kimlikleri. */
   unlocked: string[];
   /** Bakım teknisyeninin önleyici bakım için atandığı raf. */
   techRackId: number | null;
+  research: ResearchState;
 }
 
 export type GameEvent =

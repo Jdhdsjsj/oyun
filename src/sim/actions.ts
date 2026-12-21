@@ -6,13 +6,15 @@ import { networkSummary } from './network';
  */
 import { evaluateBuild, specFromTemplate } from './build';
 import { findIsp, findPrebuilt, type BuildParts } from './catalog';
-import { CONFIG, objectDef, STAFF, type StaffRole, ROOMS } from './config';
+import { CONFIG, CREW, objectDef, STAFF, type StaffRole, ROOMS, type PayLevel, type ShiftId } from './config';
+import { crewMember, newCrewMember } from './crew';
 import { isRack, usedSlots } from './capacity';
 import { activate, fillOffers } from './contracts';
-import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes, lockedRooms } from './engine';
+import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes, technicianOnDuty, lockedRooms } from './engine';
 import { PART_LABEL, replaceCost } from './faults';
 import { canPlace, describePlacementFailure } from './grid';
 import { startMission } from './missions';
+import { researchBlocker, researchDef } from './research';
 import { canAfford, clamp, safe } from './num';
 import { createRng } from './rng';
 import type {
@@ -370,7 +372,8 @@ export function callTechnician(prev: GameState, incidentId: number): ActionResul
   const incident = state.incidents.find((i) => i.id === incidentId);
   if (!incident) return fail('Bu arıza kaydı kapanmış.');
   if (incident.technicianEta !== null) return fail('Bu arıza için teknisyen zaten yolda.');
-  const own = hasStaff(state, 'teknisyen');
+  // Kadrolu teknisyen vardiyasındaysa çağrı ücretsizdir; değilse dışarıdan teknisyen gelir.
+  const own = technicianOnDuty(state);
   const fee = own ? 0 : CONFIG.economy.technicianFee;
   if (!affordable(state, fee)) return fail(notEnoughMoney(fee, state.money));
   const minutes = technicianMinutes(state);
@@ -508,6 +511,7 @@ export function setSettings(prev: GameState, patch: Partial<Settings>): ActionRe
   if (patch.hintLevel === 0 || patch.hintLevel === 1 || patch.hintLevel === 2) state.settings.hintLevel = patch.hintLevel;
   if (typeof patch.autoTechnician === 'boolean') state.settings.autoTechnician = patch.autoTechnician;
   if (typeof patch.realNames === 'boolean') state.settings.realNames = patch.realNames;
+  if (typeof patch.disasters === 'boolean') state.settings.disasters = patch.disasters;
   return done(state, 'Ayar kaydedildi.');
 }
 
@@ -533,6 +537,7 @@ export function hireStaff(prev: GameState, role: string): ActionResult {
   if (!affordable(prev, def.hireFee)) return fail(notEnoughMoney(def.hireFee, prev.money));
   const state = cloneState(prev);
   state.staff = [...staffOf(state), key];
+  state.crew = { ...state.crew, [key]: newCrewMember() };
   state.money -= def.hireFee;
   state.ledger.fees += def.hireFee;
   const text = `${def.name} işe alındı (−${tl(def.hireFee)}). Maaşı günde ${tl(def.wage)}.`;
@@ -547,10 +552,61 @@ export function fireStaff(prev: GameState, role: string): ActionResult {
   if (!hasStaff(prev, key)) return fail(`${STAFF[key].name} ekibinde değil.`);
   const state = cloneState(prev);
   state.staff = staffOf(state).filter((r) => r !== key);
+  delete state.crew[key];
   if (key === 'teknisyen') state.techRackId = null;
   const text = `${STAFF[key].name} ile yollar ayrıldı. Bu iş yeniden sana kaldı.`;
   pushLog(state, 'info', text);
   return done(state, text);
+}
+
+function staffRole(state: GameState, role: string): StaffRole | null {
+  return role in STAFF && hasStaff(state, role as StaffRole) ? (role as StaffRole) : null;
+}
+
+/** Çalışanın maaş düzeyini değiştirir: düşük maaş gideri azaltır ama morali düşürür, yüksek maaş morali yükseltir. */
+export function setStaffPay(prev: GameState, role: string, level: string): ActionResult {
+  const key = staffRole(prev, role);
+  if (!key) return fail('Bu çalışan ekibinde değil.');
+  if (!(level in CREW.pay)) return fail('Bilinmeyen maaş düzeyi.');
+  const pay = level as PayLevel;
+  if (crewMember(prev, key).pay === pay) return fail('Bu maaş düzeyi zaten seçili.');
+  const state = cloneState(prev);
+  state.crew[key] = { ...crewMember(state, key), pay };
+  const wage = STAFF[key].wage * CREW.pay[pay].wage * CREW.shift[crewMember(state, key).shift].wage;
+  return done(state, `${STAFF[key].name}: maaş düzeyi ${CREW.pay[pay].label.toLocaleLowerCase('tr-TR')} (günde ${tl(wage)}). Morali zamanla %${CREW.pay[pay].morale} civarına gelir.`);
+}
+
+/** Çalışanın vardiyasını değiştirir: gündüz vardiyası ucuzdur ama çalışan gece iş görmez. */
+export function setStaffShift(prev: GameState, role: string, shift: string): ActionResult {
+  const key = staffRole(prev, role);
+  if (!key) return fail('Bu çalışan ekibinde değil.');
+  if (!(shift in CREW.shift)) return fail('Bilinmeyen vardiya.');
+  const id = shift as ShiftId;
+  if (crewMember(prev, key).shift === id) return fail('Bu vardiya zaten seçili.');
+  const state = cloneState(prev);
+  state.crew[key] = { ...crewMember(state, key), shift: id };
+  const wage = STAFF[key].wage * CREW.pay[crewMember(state, key).pay].wage * CREW.shift[id].wage;
+  return done(state, `${STAFF[key].name}: vardiya ${CREW.shift[id].label} (günde ${tl(wage)}).${id === 'gunduz' ? ' Gece saatlerinde bu iş yapılmaz.' : ''}`);
+}
+
+/** Çalışana prim verir: moral hemen yükselir. Birkaç günde bir verilebilir. */
+export function giveStaffBonus(prev: GameState, role: string): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const key = staffRole(prev, role);
+  if (!key) return fail('Bu çalışan ekibinde değil.');
+  const member = crewMember(prev, key);
+  const day = dayOf(prev.minute);
+  if (member.bonusDay > 0 && day < member.bonusDay + CREW.bonusCooldownDays) {
+    return fail(`${STAFF[key].name} yakın zamanda prim aldı. ${member.bonusDay + CREW.bonusCooldownDays - day} gün sonra yeniden verebilirsin.`);
+  }
+  const cost = STAFF[key].wage * CREW.bonusDays;
+  if (!affordable(prev, cost)) return fail(notEnoughMoney(cost, prev.money));
+  const state = cloneState(prev);
+  state.crew[key] = { ...member, morale: clamp(member.morale + CREW.bonusMorale, 0, 100), bonusDay: day, lowTicks: 0 };
+  state.money -= cost;
+  state.ledger.wages = safe(state.ledger.wages) + cost;
+  return done(state, `${STAFF[key].name} prim aldı (−${tl(cost)}): morali yükseldi.`);
 }
 
 /** Operasyon odasındaki çalışma masası sayısı. */
@@ -588,6 +644,24 @@ export function setRackUplink(prev: GameState, rackId: number, switchId: number 
     return fail(`${objectLabel(sw)} üzerinde boş giriş yok. Önce başka bir rafı bu anahtardan ayır ya da daha büyük bir anahtar koy.`);
   }
   return done(state, `${objectLabel(rack)} kablosu ${objectLabel(sw)} anahtarına takıldı.`);
+}
+
+/** Bir araştırma konusunu başlatır: bedeli peşin kesilir, süresi dolunca etkisi kalıcı olur. */
+export function startResearch(prev: GameState, id: string): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  const reason = researchBlocker(prev, id);
+  if (reason) return fail(reason);
+  const def = researchDef(id);
+  if (!def) return fail('Bilinmeyen araştırma konusu.');
+  if (!affordable(prev, def.cost)) return fail(notEnoughMoney(def.cost, prev.money));
+  const state = cloneState(prev);
+  state.research.active = { id: def.id, startMinute: state.minute, endMinute: state.minute + def.days * 1440 };
+  state.money -= def.cost;
+  state.ledger.purchases += def.cost;
+  const text = `Araştırma başladı: ${def.name} (−${tl(def.cost)}). ${def.days} günde tamamlanacak.`;
+  pushLog(state, 'info', text);
+  return done(state, text);
 }
 
 /** Kilitli bir odayı (örneğin ikinci sunucu salonunu) satın alarak açar. */
