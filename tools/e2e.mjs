@@ -102,7 +102,8 @@ try {
   page = await newPage();
   s = await st(page);
   check('Yeni oyun: v3 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 3 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
-  check('Varsayılan arayüz beyaz (Buz) temadır', (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => getComputedStyle(document.documentElement).colorScheme)) === 'light');
+  const look = await G(page, () => ({ theme: document.documentElement.dataset.theme, scheme: getComputedStyle(document.documentElement).colorScheme, body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.querySelector('.topbar, header') ?? document.body).backgroundColor, scene: window.__servercore.scene().scene.background.getHex() }));
+  check('Varsayılan arayüz tam siyahtır: sayfa zemini ve 3D sahnenin zemini siyah', look.theme === 'siyah' && look.scheme === 'dark' && look.body === 'rgb(0, 0, 0)' && look.scene === 0, JSON.stringify(look));
   check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
   await place(page, 'rack_s', 4, 4);
   s = await st(page);
@@ -513,10 +514,11 @@ try {
   await page.waitForTimeout(200);
   check('Ses menüden kapatılabilir; tercih saklanır', (await G(page, () => !window.__servercore.ambience().active && JSON.parse(localStorage.getItem('servercore.prefs')).sound === false)));
   // Tema: menüden değişir, tercih saklanır.
-  await page.click('[data-theme-pick="gece"]');
-  const themeNight = await G(page, () => ({ attr: document.documentElement.dataset.theme ?? null, pref: JSON.parse(localStorage.getItem('servercore.prefs')).theme, scheme: getComputedStyle(document.documentElement).colorScheme }));
   await page.click('[data-theme-pick="buz"]');
-  check('Arayüz teması menüden değişir ve saklanır (iki tema: Buz ve Gece Mavisi)', themeNight.attr === null && themeNight.pref === 'gece' && themeNight.scheme === 'dark' && (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => Array.from(document.querySelectorAll('[data-theme-pick]')).map((b) => b.getAttribute('data-theme-pick')).join())) === 'buz,gece', JSON.stringify(themeNight));
+  const themeLight = await G(page, () => ({ attr: document.documentElement.dataset.theme ?? null, pref: JSON.parse(localStorage.getItem('servercore.prefs')).theme, scheme: getComputedStyle(document.documentElement).colorScheme, scene: window.__servercore.scene().scene.background.getHex() }));
+  await page.click('[data-theme-pick="siyah"]');
+  const themeBack = await G(page, () => ({ attr: document.documentElement.dataset.theme, scene: window.__servercore.scene().scene.background.getHex(), picks: Array.from(document.querySelectorAll('[data-theme-pick]')).map((b) => b.getAttribute('data-theme-pick')).join() }));
+  check('Arayüz teması menüden değişir ve saklanır (Siyah, Buz, Gece Mavisi); sahne zemini temaya uyar', themeLight.attr === 'buz' && themeLight.pref === 'buz' && themeLight.scheme === 'light' && themeLight.scene === 0x060b16 && themeBack.attr === 'siyah' && themeBack.scene === 0 && themeBack.picks === 'siyah,buz,gece', JSON.stringify({ themeLight, themeBack }));
 
   // ============================================================ H) Kaydet → yeni oyun (serbest) → yükle
   const before = await st(page);

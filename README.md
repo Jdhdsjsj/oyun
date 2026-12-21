@@ -11,7 +11,7 @@ Son sürüm deponun **Releases** bölümünde durur: <https://github.com/Jdhdsjs
 
 Kurulum yönetici izni istemez (yalnızca senin kullanıcına kurar); terminal ya da geliştirme sunucusu gerekmez. İmzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır" ile açılır. Kaldırmak için Windows'ta Ayarlar → Uygulamalar → SERVERCORE.
 
-**Güncelleme:** Oyunun içinden: **Menü → Sürüm ve güncelleme → Güncellemeyi denetle**. Yeni sürüm varsa oyun kurulum dosyasını Releases bölümünden indirir, boyutunu ve SHA-256 özetini doğrular, kurar ve yeniden açılır. İstersen Releases'taki yeni kurulum dosyasını elle eskisinin üzerine de kurabilirsin; masaüstü kısayolu silinmişse geri gelir.
+**Güncelleme:** Oyun kendini günceller: açılışta Releases bölümüne bakar, yeni sürüm varsa kurulum dosyasını arka planda indirir, boyutunu ve SHA-256 özetini doğrular ve **oyunu kapattığında** sessizce kurar; bir sonraki açılışta yeni sürüm gelir. Beklemek istemezsen **Menü → Sürüm ve güncelleme → Şimdi kur ve yeniden başlat**. Aynı yerden otomatik güncelleme kapatılabilir. Releases'taki kurulum dosyasını elle eskisinin üzerine de kurabilirsin.
 
 **Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (üç elle kayıt yuvası: `servercore.save.manual.json`, `…manualb.json`, `…manualc.json`; otomatik kayıt: `servercore.save.auto.json`). Oyunu güncellemek ya da kaldırmak kayıtlara dokunmaz; eski taşınabilir EXE ile oynanmış kayıtlar da kurulu oyunda açılır. Klasörün yolu oyun içinde Menü'de de yazar.
 
@@ -66,7 +66,7 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
-- **Arayüz temaları:** varsayılan beyaz (Buz) ve koyu (Gece Mavisi).
+- **Arayüz temaları:** varsayılan tam siyah; beyaz (Buz) ve Gece Mavisi seçenek. Siyah temada 3D sahnenin zemini de siyahtır.
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
 
 ## Kayıt uyumluluğu

@@ -10,7 +10,7 @@ import type { GameMode } from './sim/types';
 import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
 import { cuesForEvents, cuesForInbox, sirenFor } from './audio/cues';
-import { desktopUpdate } from './game/desktop';
+import { desktopUpdate, type AutoUpdateState } from './game/desktop';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
 import { HazardBanner, InboxModal, ProgressModal, ResearchModal } from './ui/Extras';
@@ -105,6 +105,8 @@ export function App(): ReactElement {
   const [sheet, setSheet] = useState<'build' | 'detail' | null>(null);
   const [builderInit, setBuilderInit] = useState<{ build: BuildParts; name: string } | null>(null);
   const [sound, setSound] = useState(prefs.sound);
+  const [autoUpdate, setAutoUpdate] = useState(prefs.autoUpdate);
+  const [updateState, setUpdateState] = useState<AutoUpdateState | null>(null);
   /** Ses motoru her başladığında artar: ortam sesi düzeyleri yeniden uygulanır. */
   const [audioStarts, setAudioStarts] = useState(0);
   const [newName, setNewName] = useState('Servercore Veri Merkezi');
@@ -185,12 +187,14 @@ export function App(): ReactElement {
     return () => window.clearTimeout(t);
   }, [dayCard]);
 
-  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme, sound }); }, [grid, heat, quality, tutorialHidden, theme, sound]);
+  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme, sound, autoUpdate }); }, [grid, heat, quality, tutorialHidden, theme, sound, autoUpdate]);
 
   // Arayüz teması kök öğeye yazılır; stil dosyası renkleri buna göre seçer.
   useEffect(() => {
     if (theme === 'gece') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
+    // 3D sahnenin zemini de temaya uyar: siyah temada tam siyah.
+    sceneRef.current?.setBackdrop(theme === 'siyah' ? 0x000000 : 0x060b16);
   }, [theme]);
 
   // Sayfa yeni sürümle yeniden yüklenirse (yayınlanmış sürümde) oyun kaldığı yerden sürer.
@@ -213,16 +217,29 @@ export function App(): ReactElement {
     });
   }, [sound, audioStarts, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
   useEffect(() => () => ambience.current?.stop(), []);
-  // Masaüstü sürümü açılışta bir kez yeni sürüm var mı diye bakar; varsa yalnızca haber verir.
+  // Masaüstü sürümü: yeni sürüm kendiliğinden indirilir, oyun kapanınca kurulur. Kapalıysa yalnızca haber verilir.
+  const updateTold = useRef('');
   useEffect(() => {
     const bridge = desktopUpdate();
     if (!bridge) return undefined;
     let alive = true;
-    void bridge.check()
-      .then((r) => { if (alive && r.ok && r.newer) pushToast('info', `Yeni sürüm var: ${r.latest}. Menüdeki "Sürüm ve güncelleme" bölümünden kurabilirsin.`); })
-      .catch(() => undefined);
-    return () => { alive = false; };
-  }, [pushToast]);
+    const seen = (st: AutoUpdateState): void => {
+      if (!alive) return;
+      setUpdateState(st);
+      if (st.phase === 'ready' && updateTold.current !== st.version) {
+        updateTold.current = st.version;
+        pushToast('success', `Sürüm ${st.version} indirildi. Oyunu kapatınca kendiliğinden kurulur; hemen kurmak için Menü'deki "Sürüm ve güncelleme" bölümünü kullan.`);
+      }
+    };
+    const off = bridge.onState?.(seen);
+    if (autoUpdate && bridge.auto) void bridge.auto().then(seen).catch(() => undefined);
+    else {
+      void bridge.check()
+        .then((r) => { if (alive && r.ok && r.newer) pushToast('info', `Yeni sürüm var: ${r.latest}. Menüdeki "Sürüm ve güncelleme" bölümünden kurabilirsin.`); })
+        .catch(() => undefined);
+    }
+    return () => { alive = false; off?.(); };
+  }, [pushToast, autoUpdate]);
   // Ses açık geldiyse ilk tıklamada ya da tuşta başlar: tarayıcılar sesi ancak kullanıcı etkileşiminden sonra çalar.
   useEffect(() => {
     if (!sound || ambience.current?.active) return undefined;
@@ -598,6 +615,7 @@ export function App(): ReactElement {
           slots={slots} quality={quality} canSave={!state.flags.bankrupt}
           onSave={() => requestSave()} onSaveTo={requestSave} onLoad={loadSlot} onDelete={removeSlot}
           onBeforeUpdate={() => { if (!state.flags.bankrupt) writeSlot('auto', store.state); }}
+          autoUpdate={autoUpdate} onAutoUpdate={setAutoUpdate} updateState={updateState}
           onNewGame={() => setDialog({ kind: 'newGame' })}
           onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
           onQuality={setQuality} onClose={() => setModal(null)}

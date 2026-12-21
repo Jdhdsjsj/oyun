@@ -14,7 +14,17 @@ export interface UpdateCheck {
   error?: string;
 }
 
+/** Otomatik güncellemenin durumu. ready: dosya indi ve doğrulandı, oyun kapanınca kurulur. */
+export interface AutoUpdateState {
+  phase: 'idle' | 'checking' | 'current' | 'downloading' | 'ready' | 'error';
+  version: string;
+  error: string;
+}
+
 export interface UpdateBridge {
+  auto?(): Promise<AutoUpdateState>;
+  status?(): Promise<AutoUpdateState>;
+  onState?(fn: (state: AutoUpdateState) => void): () => void;
   check(): Promise<UpdateCheck>;
   install(): Promise<{ ok: boolean; version?: string; error?: string }>;
   onProgress(fn: (progress: { bytes: number; total: number }) => void): () => void;

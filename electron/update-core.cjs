@@ -60,4 +60,15 @@ function verifyDownload(asset, got) {
   return null;
 }
 
-module.exports = { REPO, RELEASES_PAGE, compareVersions, isTrustedAssetUrl, pickAsset, describeRelease, verifyDownload };
+/** Kurulum dosyasının parametreleri: her zaman sessiz; `restart` ise kurulumdan sonra oyun yeniden açılır. */
+function installerArgs(restart) {
+  return restart ? ['/S', '--force-run'] : ['/S'];
+}
+
+/** Otomatik güncellemede sıradaki adım: yeni sürüm ve dosyası varsa, indirme sürmüyor ve hazır değilse indir. */
+function autoStep(state, info) {
+  if (!info || !info.newer || !info.asset) return 'none';
+  return state && (state.phase === 'downloading' || state.phase === 'ready') ? 'none' : 'download';
+}
+
+module.exports = { installerArgs, autoStep, REPO, RELEASES_PAGE, compareVersions, isTrustedAssetUrl, pickAsset, describeRelease, verifyDownload };

@@ -151,6 +151,34 @@ jobs:
           "- GEÇTİ: üstüne kurulumdan sonra kayıt yerinde — $save" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Test-App $reinstalled 'ustune-kurulumdan-sonra-oyun' 300
 
+          # 6) Otomatik güncelleme, uçtan uca: kurulu oyun kendini eski sanır (0.0.1), Releases'taki son sürümü kendiliğinden
+          #    indirir, doğrular ve kapanırken sessizce kurar. Kurulumun gerçekten çalıştığı, kurulu EXE'nin sürümünden anlaşılır.
+          $built = (Get-Item $reinstalled).VersionInfo.ProductVersion
+          $env:SERVERCORE_SMOKE_UPDATE = '1'
+          $env:SERVERCORE_SMOKE_FAKE_VERSION = '0.0.1'
+          $env:SERVERCORE_SMOKE_INSTALL_ON_QUIT = '1'
+          Test-App $reinstalled 'otomatik-guncelleme' 300
+          $env:SERVERCORE_SMOKE_UPDATE = '0'
+          $env:SERVERCORE_SMOKE_FAKE_VERSION = ''
+          $env:SERVERCORE_SMOKE_INSTALL_ON_QUIT = '0'
+          $published = (Get-Content (Join-Path $env:RUNNER_TEMP 'smoke-otomatik-guncelleme.json') -Raw | ConvertFrom-Json).autoUpdate.version
+          if (-not $published) { throw "Otomatik güncelleme denemesi indirilen sürümü bildirmedi." }
+          if ($published -eq $built) {
+            "- BİLGİ: Releases'taki son sürüm ($published) bu derlemeyle aynı; kapanışta kurulum başlatıldı, sürüm değişimi beklenmez." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          } else {
+            $deadline = (Get-Date).AddSeconds(240)
+            $now = $built
+            while ((Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 3
+              try { $now = (Get-Item $reinstalled -ErrorAction Stop).VersionInfo.ProductVersion } catch { $now = '' }
+              if ($now -eq $published) { break }
+            }
+            if ($now -ne $published) { throw "Otomatik güncelleme kurulmadı: kurulu sürüm '$now', beklenen '$published' (önceki '$built')." }
+            "- GEÇTİ: otomatik güncelleme kapanışta kuruldu — kurulu sürüm $built → $now" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            if (-not (Test-Path $save)) { throw "Otomatik güncellemeden sonra kayıt dosyası silinmiş: $save" }
+            "- GEÇTİ: otomatik güncellemeden sonra kayıt yerinde — $save" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
       - name: Kurulum dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
@@ -195,7 +223,7 @@ jobs:
 
           Dosya imzasız olduğu için Windows "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**.
 
-          Oyun kuruluysa içinden de güncelleyebilirsin: **Menü → Sürüm ve güncelleme → Güncellemeyi denetle**.
+          3.1.0 ve sonrası kendini günceller: yeni sürümü arka planda indirir, oyunu kapatınca kurar. 3.0.0 kuruluysa bir kez **Menü → Sürüm ve güncelleme → Güncellemeyi denetle** de.
           Yeni sürümü eskisinin üzerine de kurabilirsin; kayıtların silinmez.
           EOF
           # Aynı sürüm numarasıyla yeniden derlendiyse eski yayın yenisiyle değiştirilir.

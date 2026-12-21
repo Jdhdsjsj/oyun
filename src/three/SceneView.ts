@@ -964,6 +964,13 @@ export class SceneView {
     geo.computeBoundingSphere();
   }
 
+  /** Sahnenin arka plan ve sis rengi (arayüz temasına uyar). */
+  setBackdrop(color: number): void {
+    this.renderer.setClearColor(color, 1);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(color);
+    if (this.scene.fog) this.scene.fog.color.setHex(color);
+  }
+
   setAccent(color: number): void {
     if (color === this.accent) return;
     this.accent = color;

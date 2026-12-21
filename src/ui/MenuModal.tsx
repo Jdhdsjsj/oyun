@@ -5,7 +5,7 @@ import { dayOf, minuteOfDay } from '../sim/engine';
 import type { GameState } from '../sim/types';
 import { isManualSlot, SLOT_LABEL, THEMES, type Slot, type SlotRead, type ThemeId, storageLocation } from '../game/storage';
 import type { Quality } from '../three/SceneView';
-import { desktopUpdate, desktopVersion, type UpdateCheck } from '../game/desktop';
+import { desktopUpdate, desktopVersion, type AutoUpdateState, type UpdateCheck } from '../game/desktop';
 import { Key, Meter, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
 import { IconHelp, IconLoad, IconPlus, IconSave, IconTrash, IconWarn } from './icons';
 
@@ -69,6 +69,10 @@ interface Props {
   onSave: () => void;
   /** Güncelleme kurulmadan hemen önce çağrılır (oyun otomatik kaydedilir). */
   onBeforeUpdate: () => void;
+  /** Otomatik güncelleme tercihi ve arka plandaki indirmenin durumu. */
+  autoUpdate: boolean;
+  onAutoUpdate: (v: boolean) => void;
+  updateState: AutoUpdateState | null;
   /** Belirli bir yuvaya kaydet. */
   onSaveTo: (slot: Slot) => void;
   onLoad: (slot: Slot) => void;
@@ -111,7 +115,7 @@ function FrameRate({ getFrameMs }: { getFrameMs: () => number | null }): ReactEl
 type UpdatePhase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'error';
 
 /** Masaüstü sürümünde: kurulu sürümü gösterir, yeni sürümü denetler, indirip kurar. Tarayıcıda görünmez. */
-function UpdateSection({ onBeforeInstall }: { onBeforeInstall: () => void }): ReactElement | null {
+function UpdateSection({ onBeforeInstall, auto, onAuto, state }: { onBeforeInstall: () => void; auto: boolean; onAuto: (v: boolean) => void; state: AutoUpdateState | null }): ReactElement | null {
   const bridge = desktopUpdate();
   const [phase, setPhase] = useState<UpdatePhase>('idle');
   const [info, setInfo] = useState<UpdateCheck | null>(null);
@@ -145,13 +149,20 @@ function UpdateSection({ onBeforeInstall }: { onBeforeInstall: () => void }): Re
   };
   const busy = phase === 'checking' || phase === 'downloading' || phase === 'installing';
   const megabytes = info?.size ? Math.round(info.size / 1048576) : 0;
+  const ready = state?.phase === 'ready' && phase !== 'downloading' && phase !== 'installing';
   return (
     <section aria-label="Sürüm ve güncelleme" data-update={phase}>
       <h3>Sürüm ve güncelleme</h3>
       <p className="note">Kurulu sürüm: {desktopVersion() ?? info?.current ?? 'bilinmiyor'}. Yeni sürüm GitHub'daki Releases bölümünden indirilir; kayıtların yerinde kalır.</p>
+      <label className="check"><input type="checkbox" checked={auto} onChange={(e) => onAuto(e.target.checked)} data-pref="autoUpdate" /> Yeni sürümü kendiliğinden indir, oyunu kapatınca kur</label>
+      {ready && (
+        <p className="callout tone-good" data-update-ready={state?.version}><span>Sürüm {state?.version} indirildi ve doğrulandı. Oyunu kapatınca kendiliğinden kurulur.</span></p>
+      )}
+      {state?.phase === 'downloading' && <p className="note">Sürüm {state.version} arka planda indiriliyor…</p>}
       <div className="menu-actions">
+        {ready && <button type="button" className="btn btn-primary" onClick={() => { void install(); }} data-update-now>Şimdi kur ve yeniden başlat</button>}
         <button type="button" className="btn" onClick={() => { void check(); }} disabled={busy} data-update-check>Güncellemeyi denetle</button>
-        {phase === 'available' && info?.latest && (
+        {phase === 'available' && info?.latest && !ready && (
           <button type="button" className="btn btn-primary" onClick={() => { void install(); }} data-update-install>Sürüm {info.latest}: indir ve kur{megabytes > 0 ? ` (${megabytes} MB)` : ''}</button>
         )}
       </div>
@@ -167,7 +178,7 @@ function UpdateSection({ onBeforeInstall }: { onBeforeInstall: () => void }): Re
   );
 }
 
-export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, onSaveTo, onLoad, onDelete, onNewGame, sound, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
+export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, autoUpdate, onAutoUpdate, updateState, onSaveTo, onLoad, onDelete, onNewGame, sound, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -180,7 +191,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, onS
         <p className="note">Oyun her gün sonunda otomatik kaydedilir. {storageLocation()}</p>
       </section>
 
-      <UpdateSection onBeforeInstall={onBeforeUpdate} />
+      <UpdateSection onBeforeInstall={onBeforeUpdate} auto={autoUpdate} onAuto={onAutoUpdate} state={updateState} />
 
       <section aria-label="Kayıtlar">
         <h3>Kayıtlar</h3>

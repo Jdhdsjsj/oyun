@@ -49,6 +49,30 @@
 }
 
 /* ------------------------------------------------------------------ arayüz temaları (Menü → Arayüz teması) */
+:root[data-theme='siyah'] {
+  --bg-0: #000000;
+  --bg-1: #000000;
+  --bg-2: #0b0b0b;
+  --bg-3: #161616;
+  --line: #222222;
+  --line-2: #383838;
+  --text: #f4f4f4;
+  --muted: #b8b8b8;
+  --dim: #8c8c8c;
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.9);
+  --bg-deep: #000000;
+  --bg-inset: #060606;
+  --bg-raise-a: #131313;
+  --bg-raise-b: #090909;
+  --bg-raise-c: #0d0d0d;
+  --bg-active: #111111;
+  --track: #1e1e1e;
+  --hover-line: #5a5a5a;
+  --sheen: #ffffff;
+  --accent-tint: #0c1f1d;
+  --accent-tint2: #0b1716;
+}
+
 :root[data-theme='buz'] {
   --bg-0: #dfe6ef; --bg-1: #f4f7fb; --bg-2: #ffffff; --bg-3: #e4eaf2; --line: #d2dae6; --line-2: #aebbd0;
   --text: #13202f; --muted: #40516a; --dim: #5d6f88;

@@ -106,6 +106,10 @@ async function smokeScript(opts) {
       step('güncelleme denetimi: GitHub\'daki son sürüm okundu', !!check && check.ok && typeof check.latest === 'string' && check.latest.length > 0, JSON.stringify(check).slice(0, 220));
       const self = await bridge.update.selftest();
       step('güncelleme: son sürümün kurulum dosyası indi; boyut ve SHA-256 tuttu', !!self && self.ok && self.bytes > 10000000, JSON.stringify(self).slice(0, 280));
+      // Otomatik güncelleme: oyun güncelse "current"; kendini eski sanıyorsa dosya inip doğrulanmış ("ready") olmalı.
+      const autoResult = await bridge.update.auto();
+      const want = opts.fakeVersion ? 'ready' : 'current';
+      step(`otomatik güncelleme: beklenen durum "${want}"`, !!autoResult && autoResult.phase === want, JSON.stringify(autoResult).slice(0, 200));
     }
   } catch (err) {
     step('beklenmeyen hata', false, err && err.message ? err.message : String(err));
@@ -216,6 +220,46 @@ async function fetchInstaller(asset, onProgress) {
 
 ipcMain.on('app:version', (event) => { event.returnValue = app.getVersion(); });
 
+// Otomatik güncelleme: yeni sürüm arka planda indirilir ve doğrulanır; oyun kapanırken sessizce kurulur.
+const auto = { phase: 'idle', version: '', file: '', error: '' };
+const autoState = () => ({ phase: auto.phase, version: auto.version, error: auto.error });
+function setAuto(patch) {
+  Object.assign(auto, patch);
+  for (const w of BrowserWindow.getAllWindows()) if (!w.webContents.isDestroyed()) w.webContents.send('update:state', autoState());
+}
+// Yalnızca deneme kipinde: oyun kendini eski sanar, böylece Releases'taki son sürüm "yeni" sayılır ve akış uçtan uca sınanır.
+const currentVersion = () => (SMOKE && process.env.SERVERCORE_SMOKE_FAKE_VERSION) || app.getVersion();
+let installStarted = false;
+/** İndirilip doğrulanmış kurulum dosyasını çalıştırır (bir kez). */
+function runInstaller(restart) {
+  if (installStarted || auto.phase !== 'ready' || !auto.file || !fs.existsSync(auto.file)) return false;
+  installStarted = true;
+  spawn(auto.file, update.installerArgs(restart), { detached: true, stdio: 'ignore' }).unref();
+  return true;
+}
+
+ipcMain.handle('update:status', () => autoState());
+ipcMain.handle('update:auto', async () => {
+  if (process.platform !== 'win32' || !app.isPackaged) return autoState();
+  if (auto.phase === 'checking' || auto.phase === 'downloading' || auto.phase === 'ready') return autoState();
+  const before = { phase: auto.phase };
+  try {
+    setAuto({ phase: 'checking', error: '' });
+    const info = update.describeRelease(await latestRelease(), currentVersion());
+    if (update.autoStep(before, info) !== 'download') {
+      setAuto({ phase: 'current', version: info.latest });
+      return autoState();
+    }
+    setAuto({ phase: 'downloading', version: info.latest });
+    const { file } = await fetchInstaller(info.asset, () => undefined);
+    setAuto({ phase: 'ready', file });
+  } catch (err) {
+    setAuto({ phase: 'error', error: message(err) });
+  }
+  return autoState();
+});
+app.on('will-quit', () => { if (!SMOKE) runInstaller(false); });
+
 ipcMain.handle('update:check', async () => {
   try {
     const info = update.describeRelease(await latestRelease(), app.getVersion());
@@ -227,6 +271,11 @@ ipcMain.handle('update:check', async () => {
 
 let updating = false;
 ipcMain.handle('update:install', async (event) => {
+  // Otomatik indirme dosyayı hazırladıysa yeniden indirmeden kur.
+  if (runInstaller(true)) {
+    setTimeout(() => app.quit(), 800);
+    return { ok: true, version: auto.version };
+  }
   if (updating) return { ok: false, error: 'Güncelleme zaten sürüyor.' };
   updating = true;
   try {
@@ -241,7 +290,8 @@ ipcMain.handle('update:install', async (event) => {
       if (!event.sender.isDestroyed()) event.sender.send('update:progress', { bytes, total: info.asset.size });
     });
     // Sessiz kurulum: eski sürümün üzerine kurar, bitince oyunu yeniden açar. Kayıtlar kullanıcı veri klasöründe kalır.
-    spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    installStarted = true;
+    spawn(file, update.installerArgs(true), { detached: true, stdio: 'ignore' }).unref();
     setTimeout(() => app.quit(), 800);
     return { ok: true, version: info.latest };
   } catch (err) {
@@ -270,7 +320,7 @@ if (SMOKE) {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1024, minHeight: 640,
-    backgroundColor: '#060b16', title: 'SERVERCORE', show: false, autoHideMenuBar: true,
+    backgroundColor: '#000000', title: 'SERVERCORE', show: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: false },
   });
   Menu.setApplicationMenu(null);
@@ -284,7 +334,7 @@ function createWindow() {
       let steps;
       try {
         steps = await Promise.race([
-          win.webContents.executeJavaScript(`(${smokeScript.toString()})(${JSON.stringify({ expectSave: process.env.SERVERCORE_SMOKE_EXPECT_SAVE === '1', update: process.env.SERVERCORE_SMOKE_UPDATE === '1' })})`, true),
+          win.webContents.executeJavaScript(`(${smokeScript.toString()})(${JSON.stringify({ expectSave: process.env.SERVERCORE_SMOKE_EXPECT_SAVE === '1', update: process.env.SERVERCORE_SMOKE_UPDATE === '1', fakeVersion: process.env.SERVERCORE_SMOKE_FAKE_VERSION || '' })})`, true),
           new Promise((resolve) => setTimeout(() => resolve([{ name: 'zaman aşımı', ok: false, detail: '120 sn içinde bitmedi' }]), 120000)),
         ]);
       } catch (err) {
@@ -304,10 +354,15 @@ function createWindow() {
 
 function finishSmoke() {
   const steps = smokeResult ?? [{ name: 'deneme tamamlanmadan pencere kapandı', ok: false, detail: '' }];
+  // app.exit() kapanış olaylarını tetiklemez; kapanışta kurulum denemesi istenmişse burada başlatılır.
+  if (process.env.SERVERCORE_SMOKE_INSTALL_ON_QUIT === '1') {
+    const started = runInstaller(false);
+    steps.push({ name: 'kapanışta kurulum: indirilen sürümün kurulum dosyası sessizce başlatıldı', ok: started, detail: `${auto.version} ${auto.file}` });
+  }
   steps.push({ name: 'pencere kapandı, uygulama çıkıyor', ok: true, detail: '' });
   const ok = steps.every((s) => s.ok);
   try {
-    if (process.env.SERVERCORE_SMOKE_OUT) fs.writeFileSync(process.env.SERVERCORE_SMOKE_OUT, JSON.stringify({ ok, version: app.getVersion(), steps }, null, 2), 'utf8');
+    if (process.env.SERVERCORE_SMOKE_OUT) fs.writeFileSync(process.env.SERVERCORE_SMOKE_OUT, JSON.stringify({ ok, version: app.getVersion(), autoUpdate: autoState(), steps }, null, 2), 'utf8');
   } catch { /* sonuç yazılamadıysa çıkış kodu yine de bildirir */ }
   app.exit(ok ? 0 : 1);
 }

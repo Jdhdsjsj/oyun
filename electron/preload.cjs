@@ -13,6 +13,14 @@ contextBridge.exposeInMainWorld('servercoreDesktop', {
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),
     selftest: () => ipcRenderer.invoke('update:selftest'),
+    /** Otomatik güncelleme: denetler, yeni sürüm varsa indirir; kurulum oyun kapanırken yapılır. */
+    auto: () => ipcRenderer.invoke('update:auto'),
+    status: () => ipcRenderer.invoke('update:status'),
+    onState: (fn) => {
+      const handler = (_event, state) => fn(state);
+      ipcRenderer.on('update:state', handler);
+      return () => ipcRenderer.removeListener('update:state', handler);
+    },
     onProgress: (fn) => {
       const handler = (_event, progress) => fn(progress);
       ipcRenderer.on('update:progress', handler);

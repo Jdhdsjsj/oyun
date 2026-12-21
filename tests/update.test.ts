@@ -10,6 +10,8 @@ const core = require('../electron/update-core.cjs') as {
   isTrustedAssetUrl(url: string): boolean;
   describeRelease(release: unknown, current: string): { latest: string; newer: boolean; asset: { name: string; size: number; url: string; sha256: string | null } | null; page: string };
   verifyDownload(asset: { size: number; sha256: string | null }, got: { bytes: number; sha256: string }): string | null;
+  installerArgs(restart: boolean): string[];
+  autoStep(state: { phase: string }, info: { newer: boolean; asset: unknown }): 'download' | 'none';
 };
 
 const asset = (name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -73,4 +75,16 @@ test('indirilen dosya denetimi: boyut ve SHA-256 tutmazsa kurulmaz', () => {
   assert.match(core.verifyDownload(want, { bytes: 99, sha256: 'ab'.repeat(32) })!, /boyut/i);
   assert.match(core.verifyDownload(want, { bytes: 100, sha256: 'cd'.repeat(32) })!, /özet|doğrula/i);
   assert.equal(core.verifyDownload({ size: 100, sha256: null }, { bytes: 100, sha256: 'cd'.repeat(32) }), null, 'özet yayımlanmamışsa boyut yeter');
+});
+
+test('otomatik güncelleme: yeni sürüm varsa kendiliğinden indirilir; kapanışta sessizce, istenirse hemen yeniden açarak kurulur', () => {
+  assert.deepEqual(core.installerArgs(false), ['/S'], 'kapanışta: sessiz kurulum, oyun yeniden açılmaz');
+  assert.deepEqual(core.installerArgs(true), ['/S', '--force-run'], 'şimdi kur: sessiz kurulum, bitince oyun yeniden açılır');
+  const fresh = { newer: true, asset: { name: 'SERVERCORE-Kurulum-9.9.9.exe' } };
+  assert.equal(core.autoStep({ phase: 'idle' }, fresh), 'download');
+  assert.equal(core.autoStep({ phase: 'error' }, fresh), 'download', 'hata sonrası yeniden denenir');
+  assert.equal(core.autoStep({ phase: 'downloading' }, fresh), 'none', 'süren indirme yinelenmez');
+  assert.equal(core.autoStep({ phase: 'ready' }, fresh), 'none', 'hazır dosya yeniden indirilmez');
+  assert.equal(core.autoStep({ phase: 'idle' }, { newer: false, asset: fresh.asset }), 'none', 'oyun güncelse indirme yok');
+  assert.equal(core.autoStep({ phase: 'idle' }, { newer: true, asset: null }), 'none', 'kurulum dosyası yoksa indirme yok');
 });

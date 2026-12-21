@@ -135,7 +135,8 @@ export function summarize(slot: Slot, read: SlotRead): SlotSummary | null {
 
 /** Arayüz temaları: yalnızca renk ve yazı tipi değişir; oyunun kuralları ve 3D sahne aynıdır. */
 export const THEMES = [
-  { id: 'buz', label: 'Buz', hint: 'Beyaz paneller, koyu yazı. Oyunun varsayılan görünümü.', swatch: ['#f4f7fb', '#0a7c73'] },
+  { id: 'siyah', label: 'Siyah', hint: 'Tam siyah zemin, açık yazı. Oyunun varsayılan görünümü.', swatch: ['#000000', '#3fe0d0'] },
+  { id: 'buz', label: 'Buz', hint: 'Beyaz paneller, koyu yazı. Aydınlık oda için.', swatch: ['#f4f7fb', '#0a7c73'] },
   { id: 'gece', label: 'Gece Mavisi', hint: 'Lacivert zemin, turkuaz vurgu. Oyunun ilk görünümü.', swatch: ['#0b1322', '#3fe0d0'] },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]['id'];
@@ -148,23 +149,29 @@ export interface Prefs {
   theme: ThemeId;
   /** Sesler (ortam uğultusu, alarmlar, bildirimler). */
   sound: boolean;
+  /** Masaüstü sürümünde yeni sürümü kendiliğinden indir ve kur. */
+  autoUpdate: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'buz', sound: true };
+/** Varsayılan tema değiştiğinde artar: daha eski bir tercih bir kereliğine yeni varsayılana geçer. */
+const THEME_REV = 2;
+
+export const DEFAULT_PREFS: Prefs = { grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'siyah', sound: true, autoUpdate: true };
 
 export function readPrefs(): Prefs {
   try {
     const raw = storage()?.getItem(PREFS_KEY);
     if (!raw) return { ...DEFAULT_PREFS };
-    const p = JSON.parse(raw) as Partial<Prefs> | null;
+    const p = JSON.parse(raw) as (Partial<Prefs> & { themeRev?: unknown }) | null;
     if (!p || typeof p !== 'object') return { ...DEFAULT_PREFS };
     return {
       grid: typeof p.grid === 'boolean' ? p.grid : DEFAULT_PREFS.grid,
       heat: typeof p.heat === 'boolean' ? p.heat : DEFAULT_PREFS.heat,
       quality: p.quality === 'high' || p.quality === 'low' || p.quality === 'auto' ? p.quality : DEFAULT_PREFS.quality,
       tutorialHidden: p.tutorialHidden === true,
-      theme: THEMES.some((t) => t.id === p.theme) ? (p.theme as ThemeId) : DEFAULT_PREFS.theme,
+      theme: p.themeRev === THEME_REV && THEMES.some((t) => t.id === p.theme) ? (p.theme as ThemeId) : DEFAULT_PREFS.theme,
       sound: p.sound !== false,
+      autoUpdate: p.autoUpdate !== false,
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -173,7 +180,7 @@ export function readPrefs(): Prefs {
 
 export function writePrefs(prefs: Prefs): void {
   try {
-    storage()?.setItem(PREFS_KEY, JSON.stringify(prefs));
+    storage()?.setItem(PREFS_KEY, JSON.stringify({ ...prefs, themeRev: THEME_REV }));
   } catch {
     /* tercih kaydedilemezse oyun yine çalışır */
   }

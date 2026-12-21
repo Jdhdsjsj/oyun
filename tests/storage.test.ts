@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { chooseSaveSlot, deleteSlot, MANUAL_SLOTS, readPrefs, readSlot, SLOT_LABEL, slotKey, THEMES, writeSlot, type Slot, type SlotRead } from '../src/game/storage';
+import { chooseSaveSlot, deleteSlot, MANUAL_SLOTS, readPrefs, readSlot, SLOT_LABEL, slotKey, THEMES, writePrefs, writeSlot, type Slot, type SlotRead } from '../src/game/storage';
 import { createNewGame } from '../src/sim/engine';
 import { serializeSave } from '../src/sim/save';
 
@@ -63,15 +63,20 @@ test('kaydet düğmesi yuvayı kendi seçer: aynı oyun kendi yuvasına, yeni oy
   assert.equal(chooseSaveSlot(reads(), 404), null);
 });
 
-test('temalar: beyaz (Buz) varsayılan, Gece Mavisi seçenek; kaldırılan temayı seçmiş olan varsayılana döner', () => {
-  assert.deepEqual(THEMES.map((t) => t.id), ['buz', 'gece']);
-  assert.equal(readPrefs().theme, 'buz', 'tercih yokken beyaz tema');
+test('temalar: tam siyah varsayılan; Buz ve Gece Mavisi seçenek; kaldırılan temayı seçmiş olan varsayılana döner', () => {
+  assert.deepEqual(THEMES.map((t) => t.id), ['siyah', 'buz', 'gece']);
+  assert.equal(readPrefs().theme, 'siyah', 'tercih yokken siyah tema');
   assert.equal(readPrefs().sound, true, 'ses varsayılan açık');
-  disk.set('servercore.prefs', JSON.stringify({ theme: 'gece', sound: false }));
+  // Siyah tema gelmeden önce kaydedilmiş tercih bir kereliğine siyaha geçer; sonra oyuncunun seçimi korunur.
+  disk.set('servercore.prefs', JSON.stringify({ theme: 'buz', sound: false }));
+  assert.equal(readPrefs().theme, 'siyah', 'eski sürümden kalan tercih');
+  assert.equal(readPrefs().sound, false, 'öteki tercihler korunur');
+  writePrefs({ ...readPrefs(), theme: 'buz' });
+  assert.equal(readPrefs().theme, 'buz', 'siyah temadan sonra yapılan seçim kalıcıdır');
+  writePrefs({ ...readPrefs(), theme: 'gece' });
   assert.equal(readPrefs().theme, 'gece');
-  assert.equal(readPrefs().sound, false);
   for (const gone of ['karbon', 'terminal', 'neon']) {
-    disk.set('servercore.prefs', JSON.stringify({ theme: gone }));
-    assert.equal(readPrefs().theme, 'buz', gone);
+    disk.set('servercore.prefs', JSON.stringify({ theme: gone, themeRev: 2 }));
+    assert.equal(readPrefs().theme, 'siyah', gone);
   }
 });
