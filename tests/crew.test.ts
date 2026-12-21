@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONFIG, CREW, ROOMS, STAFF, STAFF_EFFECTS, TICKS_PER_DAY } from '../src/sim/config';
 import { fireStaff, giveStaffBonus, hireStaff, placeObject, setStaffPay, setStaffShift } from '../src/sim/actions';
-import { crewMember, moraleFactor, moraleTarget, onShift, opsRoomTemp, roomHeatFactor, staffEfficiency, staffWage } from '../src/sim/crew';
+import { crewMember, moraleFactor, moraleTarget, onShift, opsRoomTemp, roomHeatFactor, staffEfficiency, staffSpots, staffWage } from '../src/sim/crew';
 import { computeSnapshot, createNewGame, electricityPrice, runTicks } from '../src/sim/engine';
 import { cellIndex } from '../src/sim/grid';
 import { parseSave, serializeSave } from '../src/sim/save';
@@ -188,4 +188,40 @@ test('çalışan ayrıntıları kayıtta korunur; ayrıntısız eski kayıt vars
   const fixed = parseSave(JSON.stringify(broken));
   assert.ok(fixed.ok && fixed.state.crew.enerji!.pay === 'normal' && fixed.state.crew.enerji!.morale === CREW.startMorale);
   assert.ok(fixed.ok && Object.keys(fixed.state.crew).length === 1, 'tanınmayan rol atılır');
+});
+
+test('sahnedeki çalışanlar: vardiyadakiler masasında oturur, vardiya dışındakiler görünmez', () => {
+  let s = facility();
+  assert.deepEqual(staffSpots(s), [], 'ekip yokken kimse görünmez');
+  s = must(hireStaff(s, 'satis'));
+  s = must(hireStaff(s, 'musteri'));
+  const desks = s.objects.filter((o) => o.type === 'desk').map((o) => o.id);
+  const spots = staffSpots(at(s, 10));
+  assert.deepEqual(spots.map((p) => [p.role, p.objectId, p.pose]), [['satis', desks[0], 'sit'], ['musteri', desks[1], 'sit']], 'işe alınma sırasıyla masalara oturur');
+  assert.deepEqual(spots[0]!.local, [0, 0.26], 'sandalyenin yeri');
+  s = must(setStaffShift(s, 'musteri', 'gunduz'));
+  assert.deepEqual(staffSpots(at(s, 10)).map((p) => p.role), ['satis', 'musteri'], 'gündüz vardiyası 10:00\'da iş başında');
+  assert.deepEqual(staffSpots(at(s, 23)).map((p) => p.role), ['satis'], 'gece yalnızca 7/24 çalışan kalır');
+  // Bir masa kalkarsa çalışan boştaki başka masaya geçer; hiç masası kalmayan çalışan sahnede gösterilmez.
+  const moved = { ...s, objects: s.objects.filter((o) => o.id !== desks[1]) };
+  assert.deepEqual(staffSpots(at(moved, 10)).map((p) => [p.role, p.objectId]), [['satis', desks[0]], ['musteri', desks[2]]]);
+  const oneDesk = { ...s, objects: s.objects.filter((o) => o.type !== 'desk' || o.id === desks[0]) };
+  assert.deepEqual(staffSpots(at(oneDesk, 10)).map((p) => p.role), ['satis']);
+});
+
+test('sahnedeki teknisyen: arıza varken o rafın başında, bakım ataması varken atandığı rafta, yoksa masasında', () => {
+  let s = must(hireStaff(facility(), 'teknisyen'));
+  const rack = s.objects.find((o) => o.type === 'rack_l')!;
+  const desk = s.objects.find((o) => o.type === 'desk')!;
+  assert.deepEqual(staffSpots(s).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']]);
+  const assigned = { ...s, techRackId: rack.id };
+  assert.deepEqual(staffSpots(assigned).map((p) => [p.objectId, p.pose]), [[rack.id, 'work']]);
+  assert.ok(staffSpots(assigned)[0]!.local[1] > 0.5, 'rafın önünde durur, içinde değil');
+  const incident = { id: 1, part: 'fan' as const, rackId: rack.id, serverId: rack.servers[0]!.id, startedMinute: 0, failed: true, diagnosed: true, technicianEta: 120 };
+  const repairing = { ...s, incidents: [incident] };
+  assert.deepEqual(staffSpots(repairing).map((p) => [p.objectId, p.pose]), [[rack.id, 'work']]);
+  assert.deepEqual(staffSpots({ ...s, incidents: [{ ...incident, technicianEta: null }] }).map((p) => p.pose), ['sit'], 'çağrılmadıysa masasında');
+  assert.deepEqual(staffSpots({ ...s, techRackId: 9999 }).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']], 'raf yoksa masasına döner');
+  s = must(setStaffShift(s, 'teknisyen', 'gunduz'));
+  assert.deepEqual(staffSpots(at({ ...s, techRackId: rack.id }, 2)), [], 'vardiya dışında rafın başında da değildir');
 });

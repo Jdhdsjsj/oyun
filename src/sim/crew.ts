@@ -8,7 +8,7 @@
  * - Morali uzun süre dipte kalan çalışan istifa eder.
  * Buradaki her şey saf fonksiyondur; durum yalnızca `stepCrew` içinde, verilen kopya üzerinde değişir.
  */
-import { CONFIG, CREW, ROOMS, STAFF, TICK_DAYS, TICK_HOURS, type StaffRole } from './config';
+import { CONFIG, CREW, objectDef, ROOMS, STAFF, TICK_DAYS, TICK_HOURS, type StaffRole } from './config';
 import { cellIndex } from './grid';
 import { clamp, safe } from './num';
 import type { CrewMember, GameState } from './types';
@@ -115,4 +115,44 @@ export function stepCrew(state: GameState): StaffRole[] {
     if (role === 'teknisyen') state.techRackId = null;
   }
   return quit;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sahnedeki çalışanlar
+// ---------------------------------------------------------------------------------------------
+
+/** Bir çalışanın sahnede durduğu yer: bağlı olduğu nesne ve o nesnenin yerel eksenlerindeki konumu [x, z]. */
+export interface StaffSpot {
+  role: StaffRole;
+  objectId: number;
+  local: [number, number];
+  /** sit: masasında oturuyor; work: bir rafın başında çalışıyor. */
+  pose: 'sit' | 'work';
+}
+
+/** Masadaki sandalyenin masaya göre yeri (masa modeliyle aynı). */
+const SEAT: [number, number] = [0, 0.26];
+
+/**
+ * Vardiyadaki çalışanların sahnedeki yerleri. Her çalışan, işe alınma sırasına göre bir masaya oturur;
+ * bakım teknisyeni çağrıldığı arızanın ya da atandığı rafın başındadır. Masası olmayan ya da vardiyası bitmiş çalışan görünmez.
+ */
+export function staffSpots(state: Pick<GameState, 'staff' | 'crew' | 'objects' | 'incidents' | 'techRackId' | 'minute'>): StaffSpot[] {
+  const desks = state.objects.filter((o) => objectDef(o.type)?.kind === 'desk').sort((a, b) => a.id - b.id);
+  const spots: StaffSpot[] = [];
+  (state.staff ?? []).forEach((role, index) => {
+    if (!onShift(crewMember(state, role), state.minute)) return;
+    const desk = desks[index];
+    if (!desk) return;
+    if (role === 'teknisyen') {
+      const job = state.incidents.find((i) => i.technicianEta !== null);
+      const rack = state.objects.find((o) => o.id === (job ? job.rackId : state.techRackId) && objectDef(o.type)?.kind === 'rack');
+      if (rack) {
+        spots.push({ role, objectId: rack.id, local: [0, (objectDef(rack.type)?.d ?? 1) / 2 + 0.42], pose: 'work' });
+        return;
+      }
+    }
+    spots.push({ role, objectId: desk.id, local: [...SEAT], pose: 'sit' });
+  });
+  return spots;
 }

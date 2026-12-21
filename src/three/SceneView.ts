@@ -20,6 +20,7 @@ import {
   type Vec3,
 } from './layout';
 import { COLORS, fanSpecs, objectParts, serverVisuals, statusLeds, type LedSpec, type MatKey } from './parts';
+import { SceneExtras, type ExtrasInfo } from './extras';
 import { buildRoom, LIGHT_BAR_Y, type Room } from './room';
 import { glowTexture, grilleTexture, warningTexture } from './textures';
 
@@ -143,6 +144,8 @@ export class SceneView {
   private readonly warnings: THREE.Sprite[] = [];
   /** Felaket görselleri: yangın alevleri ve ışığı, su baskınında oda zeminini kaplayan su. */
   private readonly fireGroup = new THREE.Group();
+  /** Çalışan figürleri ve binanın dışındaki avlu. */
+  private readonly extras = new SceneExtras();
   private readonly fireCones: THREE.Mesh[] = [];
   private readonly fireLight = new THREE.PointLight(0xff6a1f, 0, 9, 1.6);
   private floodMesh: THREE.Mesh | null = null;
@@ -482,6 +485,7 @@ export class SceneView {
     this.fireGroup.add(this.fireLight);
     this.fireGroup.visible = false;
     this.scene.add(this.fireGroup);
+    this.scene.add(this.extras.group);
     const floodMat = new THREE.MeshBasicMaterial({ color: 0x3fa8f0, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false });
     this.floodMesh = new THREE.Mesh(flatGeo, floodMat);
     this.floodMesh.visible = false;
@@ -667,6 +671,7 @@ export class SceneView {
       this.rebuild();
     }
     this.updateDynamicInfo();
+    this.extras.sync(state, snap, objectMatrix, (obj) => rotationAngle(obj.rot));
     if (this.selectedId !== null && !state.objects.some((o) => o.id === this.selectedId)) this.selectedId = null;
     this.updateSelection();
     this.pointerDirty = true;
@@ -749,6 +754,11 @@ export class SceneView {
       shadows: this.shadowsOn,
       objects: this.state?.objects.length ?? 0,
     };
+  }
+
+  /** Test ve tanılama için: çalışan figürleri ve avlunun durumu. */
+  extrasInfo(): ExtrasInfo {
+    return this.extras.info();
   }
 
   // ---------------------------------------------------------------- yeniden kurma
@@ -1395,6 +1405,7 @@ export class SceneView {
       this.room.barMaterial.color.set(0xe6f0ff).multiplyScalar(0.12 + 0.88 * this.lightLevel);
     }
     const t = this.reducedMotion ? 0 : this.time;
+    this.extras.tick(dt, this.time, this.reducedMotion);
 
     // Alevler titreşir, su hafifçe dalgalanır.
     if (this.fireGroup.visible) {
@@ -1520,6 +1531,7 @@ export class SceneView {
     this.resizeObserver?.disconnect();
     for (const fn of this.cleanups) fn();
     this.controls.dispose();
+    this.extras.dispose();
     this.batch.dispose();
     this.room.dispose();
     this.ledMesh.dispose();
