@@ -1,3 +1,4 @@
+import type { Difficulty } from './config';
 import type { PayLevel, ShiftId, StaffRole } from './config';
 import type { BuildParts } from './catalog';
 import type { ObjectTypeId } from './config';
@@ -403,6 +404,12 @@ export interface GameState {
   inbox: InboxMessage[];
   /** Müşteri adı → o müşteriyle geçmiş. */
   clients: Record<string, ClientRecord>;
+  /** Zorluk seviyesi (yeni oyunda seçilir). */
+  difficulty: Difficulty;
+  /** Tamamlanan kariyer hedefi aşaması sayısı (sıradaki hedefin sırası). */
+  stage: number;
+  /** Kazanılan başarımlar ve kazanıldıkları gün. */
+  achievements: { id: string; day: number }[];
 }
 
 export type GameEvent =
@@ -410,7 +417,9 @@ export type GameEvent =
   | { kind: 'notice'; severity: Severity; text: string; objectId?: number }
   | { kind: 'won' }
   | { kind: 'bankrupt' }
-  | { kind: 'outage'; phase: 'start' | 'generator' | 'end' };
+  | { kind: 'outage'; phase: 'start' | 'generator' | 'end' }
+  | { kind: 'stage'; index: number; title: string; final: boolean }
+  | { kind: 'achievement'; id: string; title: string };
 
 export type ActionResult =
   | { ok: true; state: GameState; message: string }

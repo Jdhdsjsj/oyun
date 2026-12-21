@@ -3,7 +3,7 @@
  * Buradaki her şey saf fonksiyondur: aynı durum → aynı sonuç. Çizim ve arayüz bu dosyayı bilmez.
  */
 import { findIsp } from './catalog';
-import { CONFIG, HAZARDS, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
+import { CONFIG, DIFFICULTIES, HAZARDS, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type Difficulty, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
 import {
   contractService, demandOf, effectiveCapacity, installedCapacity, isRack, isRunning, nominalCapacity, serviceInfo,
   usedSlots, utilization, RESOURCE_LABEL, type ResourceKey, type ResourceRatios, addResources, previewService } from './capacity';
@@ -19,6 +19,7 @@ import { opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew } from '
 import { researchMods, solarDailyKwh, stepResearch } from './research';
 import { blockedNames, closeCustomerDay, contractCancelled, contractCompleted, loyalNames, trackContract, welcomeMessage } from './customers';
 import { ddosResidualMbps, ddosUsableShare, fireOrigin, newHazardState, offlineObjectIds, stepHazards } from './hazards';
+import { checkAchievements, findAchievement, stepStages } from './progress';
 import {
   footprintTemperature, healthLossPerHour, relaxTemperatures, roomTemperature, targetTemperatures, tempBand,
   tempPerformance, type CoolSource, type HeatSource, type TempBand,
@@ -210,6 +211,8 @@ export function scheduleOutage(seedRng: ReturnType<typeof createRng>, fromMinute
 
 export interface NewGameOptions {
   mode?: GameMode;
+  /** Zorluk seviyesi; verilmezse normal. Serbest modda başlangıç parasını etkilemez. */
+  difficulty?: Difficulty;
   companyName?: string;
   color?: string;
   logo?: string;
@@ -221,13 +224,14 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
   const filled = fillOffers(rng, [], [], 1, { day: 1, nominalCpu: 0, nominalGpu: 0, reputation: CONFIG.economy.startReputation });
   const outage = scheduleOutage(rng, 0, true);
   const mode: GameMode = options.mode ?? 'kariyer';
+  const difficulty: Difficulty = options.difficulty && DIFFICULTIES[options.difficulty] ? options.difficulty : 'normal';
   return {
     version: CONFIG.saveVersion,
     runId: seed >>> 0,
     mode,
     seed: rng.state(),
     nextId: filled.nextId,
-    money: mode === 'serbest' ? FREE_MODE_MONEY : CONFIG.economy.startMoney,
+    money: mode === 'serbest' ? FREE_MODE_MONEY : DIFFICULTIES[difficulty].startMoney,
     minute: 0,
     objects: [],
     temps: new Array<number>(cells).fill(CONFIG.thermal.ambient),
@@ -265,9 +269,12 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     unlocked: [],
     techRackId: null,
     research: { done: [], active: null },
-    hazards: newHazardState(seed),
+    hazards: newHazardState(seed, 0, true, DIFFICULTIES[difficulty].hazardGap),
     inbox: [],
     clients: {},
+    difficulty,
+    stage: 0,
+    achievements: [],
   };
 }
 
@@ -937,13 +944,20 @@ export function stepTick(prev: GameState): StepResult {
   }
 
   // 8) Başarı hedefi.
-  if (!state.flags.won && !state.flags.bankrupt) {
-    const cpu = nominalCapacity(state.objects).cpu;
-    if (cpu >= CONFIG.goals.cpu && state.reputation >= CONFIG.goals.reputation) {
-      state.flags.won = true;
-      pushLog(state, 'success', 'Hedefe ulaşıldı: tesis bölgenin güvenilir veri merkezi oldu.');
-      pushChronicle(state, 'donum', 'Bölgenin güvenilir veri merkezi', `Tesis ${CONFIG.goals.cpu} çekirdek kapasiteye ve %${CONFIG.goals.reputation} memnuniyete ulaştı.`);
-      events.push({ kind: 'won' });
+  if (!state.flags.bankrupt) {
+    const capacity = nominalCapacity(state.objects);
+    for (const note of stepStages(state, capacity)) {
+      pushLog(state, 'success', note.final
+        ? 'Hedefe ulaşıldı: tesis bölgenin güvenilir veri merkezi oldu.'
+        : `Hedef tamamlandı: ${note.title}.`);
+      events.push({ kind: 'stage', ...note });
+      if (note.final) events.push({ kind: 'won' });
+    }
+    // 9) Başarımlar.
+    for (const id of checkAchievements(state, capacity)) {
+      const title = findAchievement(id)?.title ?? id;
+      pushLog(state, 'success', `Başarım kazanıldı: ${title}.`);
+      events.push({ kind: 'achievement', id, title });
     }
   }
 

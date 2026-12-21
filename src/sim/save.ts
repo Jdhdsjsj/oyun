@@ -17,6 +17,7 @@ import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF_ROLES, ROOMS, type Staff
 import { newCrewMember } from './crew';
 import { researchDef } from './research';
 import { readHazardState } from './hazards';
+import { CAREER_STAGES, findAchievement, isDifficulty } from './progress';
 import { dayOf, emptyLedger, sanitizeState, scheduleOutage, remapTemps } from './engine';
 import { PART_KINDS } from './faults';
 import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
@@ -600,6 +601,9 @@ function readState(raw: unknown): GameState {
     hazards: readHazardState(raw.hazards, seed, minute, objects),
     inbox,
     clients: readClients(raw.clients),
+    difficulty: isDifficulty(raw.difficulty) ? raw.difficulty : 'normal',
+    stage: readStage(raw.stage, readFlags(raw.flags).won),
+    achievements: readAchievements(raw.achievements),
     unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));
@@ -609,6 +613,25 @@ function readState(raw: unknown): GameState {
   state.flags.hotRacks = state.flags.hotRacks.filter((id) => known.has(id));
   sanitizeState(state);
   return state;
+}
+
+/** Tamamlanan hedef aşaması. Bu alanı taşımayan eski kayıtlarda: kazanılmışsa hepsi, değilse baştan. */
+function readStage(raw: unknown, won: boolean): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return won ? CAREER_STAGES.length : 0;
+  const stage = clamp(Math.floor(raw), 0, CAREER_STAGES.length);
+  return won ? CAREER_STAGES.length : Math.min(stage, CAREER_STAGES.length - 1);
+}
+
+function readAchievements(raw: unknown): { id: string; day: number }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { id: string; day: number }[] = [];
+  for (const item of raw as unknown[]) {
+    if (typeof item !== 'object' || item === null) continue;
+    const { id, day } = item as { id?: unknown; day?: unknown };
+    if (typeof id !== 'string' || !findAchievement(id) || out.some((a) => a.id === id)) continue;
+    out.push({ id, day: typeof day === 'number' && Number.isFinite(day) ? Math.max(1, Math.floor(day)) : 1 });
+  }
+  return out;
 }
 
 export function serializeSave(state: GameState, savedAt: number = Date.now()): string {

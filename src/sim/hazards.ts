@@ -11,7 +11,7 @@
  * Bu dosyadaki fonksiyonlar bildirim üretir ama göndermez; bildirimleri motor (engine.stepTick) yayınlar.
  */
 import { isRack } from './capacity';
-import { CONFIG, FLOOD_SENSITIVE, HAZARDS, objectDef, roomAt, ROOMS } from './config';
+import { CONFIG, DIFFICULTIES, FLOOD_SENSITIVE, HAZARDS, objectDef, roomAt, ROOMS } from './config';
 import { staffEfficiency } from './crew';
 import { distanceToFootprint, objectFootprint } from './grid';
 import { clamp, safe } from './num';
@@ -85,9 +85,10 @@ function pickKind(rng: Rng): HazardKind {
 }
 
 /** Bir sonraki felaketin zamanını ve türünü belirler. Hırsızlık gece saatlerine denk getirilir. */
-export function scheduleHazard(rng: Rng, fromMinute: number, first: boolean): { at: number; kind: HazardKind } {
+export function scheduleHazard(rng: Rng, fromMinute: number, first: boolean, gapFactor = 1): { at: number; kind: HazardKind } {
   const tick = CONFIG.time.tickMinutes;
-  const gapDays = first ? HAZARDS.firstAfterDays + rng.range(0, HAZARDS.firstSpreadDays) : rng.range(HAZARDS.minGapDays, HAZARDS.maxGapDays);
+  const factor = gapFactor > 0 && Number.isFinite(gapFactor) ? gapFactor : 1;
+  const gapDays = (first ? HAZARDS.firstAfterDays + rng.range(0, HAZARDS.firstSpreadDays) : rng.range(HAZARDS.minGapDays, HAZARDS.maxGapDays)) * factor;
   const kind = pickKind(rng);
   let at = Math.round((Math.max(0, safe(fromMinute)) + gapDays * 1440) / tick) * tick;
   if (kind === 'hirsiz') {
@@ -100,9 +101,9 @@ export function scheduleHazard(rng: Rng, fromMinute: number, first: boolean): { 
 }
 
 /** Yeni oyun için felaket takvimi. Tohum, oyunun tohumundan türetilir ama ana akıştan bağımsızdır. */
-export function newHazardState(gameSeed: number, fromMinute = 0, first = true): HazardState {
+export function newHazardState(gameSeed: number, fromMinute = 0, first = true, gapFactor = 1): HazardState {
   const rng = createRng(((gameSeed >>> 0) ^ 0x9e3779b9) >>> 0);
-  const next = scheduleHazard(rng, fromMinute, first);
+  const next = scheduleHazard(rng, fromMinute, first, gapFactor);
   return { seed: rng.state(), nextAt: next.at, nextKind: next.kind, warned: false, active: null, count: 0 };
 }
 
@@ -146,7 +147,7 @@ function hasServers(state: GameState): boolean {
 }
 
 function finish(state: GameState, rng: Rng, fromMinute: number): void {
-  const next = scheduleHazard(rng, fromMinute, false);
+  const next = scheduleHazard(rng, fromMinute, false, DIFFICULTIES[state.difficulty]?.hazardGap ?? 1);
   state.hazards.active = null;
   state.hazards.nextAt = next.at;
   state.hazards.nextKind = next.kind;

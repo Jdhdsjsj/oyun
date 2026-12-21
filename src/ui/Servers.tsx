@@ -1,11 +1,14 @@
 /** Sunucu seçimi (hazır ve kayıtlı şablonlar) ve parça parça sunucu toplama penceresi. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { AssemblyView, type SlotKind } from '../three/AssemblyView';
+import { AssemblyView, CABLE_COLOR, type SlotKind } from '../three/AssemblyView';
 import {
   BOARDS, CATALOG_DISCLAIMER, CHASSIS, COOLINGS, CPUS, DRIVES, GPUS, PREBUILT, PSUS, RAMS, SOCKET_LABEL, partName,
-  findBoard, findChassis, type BuildParts,
+  findBoard, findChassis, findPsu, type BuildParts,
 } from '../sim/catalog';
-import { defaultBuild, evaluateBuild } from '../sim/build';
+import {
+  assemblyIssues, CABLE_IDS, CABLE_LABEL, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, MOUNT_LABEL, requiredCables, suggestPsu, syncAssembly,
+  toggleCable, toggleMount, type Assembly, type CableId, type MountId,
+} from '../sim/build';
 import { OBJECTS } from '../sim/config';
 import { freeSlots, installBlocker, templateSpec } from '../sim/actions';
 import { objectLabel } from '../sim/engine';
@@ -129,15 +132,36 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<AssemblyView | null>(null);
   const [no3d, setNo3d] = useState(false);
+  // Montaj: yeni sunucuda kasa boş başlar; var olan sunucu incelenirken her şey takılıdır.
+  const [assembly, setAssembly] = useState<Assembly>(() => (initial ? fullAssembly(initial.build) : emptyAssembly()));
+  const [tip, setTip] = useState<string | null>(null);
+  const live = useRef({ build, assembly });
+  live.current = { build, assembly };
+  const applyMount = useCallback((id: MountId) => {
+    const r = toggleMount(live.current.build, live.current.assembly, id);
+    if (r.ok) setAssembly(r.assembly);
+    setTip(r.ok ? null : r.reason);
+  }, []);
+  const applyCable = useCallback((id: CableId) => {
+    const r = toggleCable(live.current.build, live.current.assembly, id);
+    if (r.ok) setAssembly(r.assembly);
+    setTip(r.ok ? null : r.reason);
+  }, []);
   // 3D kasada bir yuvaya tıklanınca parça takılır ya da sökülür.
-  const onSlot = useCallback((kind: SlotKind, _index: number, filled: boolean) => {
+  const onSlot = useCallback((kind: SlotKind, index: number, filled: boolean) => {
+    if (kind === 'board' || kind === 'cpu' || kind === 'psu') { applyMount(kind); return; }
+    if (kind === 'cable') {
+      const id = CABLE_IDS[index];
+      if (id) applyCable(id);
+      return;
+    }
     setBuild((b: BuildParts) => {
       if (kind === 'ram') return { ...b, ramCount: Math.max(1, b.ramCount + (filled ? -1 : 1)) };
       if (kind === 'drive') return { ...b, driveCount: Math.max(1, b.driveCount + (filled ? -1 : 1)) };
       const count = Math.max(0, b.gpuCount + (filled ? -1 : 1));
       return { ...b, gpuCount: count, gpu: count === 0 ? null : b.gpu ?? GPUS[0]?.id ?? null };
     });
-  }, []);
+  }, [applyMount, applyCable]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -156,7 +180,8 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
       view.dispose();
     };
   }, [onSlot]);
-  useEffect(() => { viewRef.current?.setBuild(build); }, [build, no3d]);
+  useEffect(() => { setAssembly((a: Assembly) => syncAssembly(build, a)); }, [build]);
+  useEffect(() => { viewRef.current?.setBuild(build, assembly); }, [build, assembly, no3d]);
   const real = state.settings.realNames;
   const set = (patch: Partial<BuildParts>): void => setBuild((b: BuildParts) => ({ ...b, ...patch }));
   const label = name.trim() || 'Özel Sunucu';
@@ -165,7 +190,16 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
   const chassis = findChassis(build.chassis);
   const board = findBoard(build.board);
   const rack = rackId !== null ? state.objects.find((o) => o.id === rackId) : undefined;
-  const blocker = !result.ok ? 'Önce uyumsuzlukları gider.' : !rack ? 'Takmak için önce odadan bir raf seç.' : installBlocker(state, rack.id, result.spec);
+  const missing = assemblyIssues(build, assembly);
+  const cables = requiredCables(build);
+  const stepTotal = 3 + cables.length;
+  const blocker = !result.ok ? 'Önce uyumsuzlukları gider.'
+    : missing.length > 0 ? `Önce montajı bitir: ${missing[0]!.text}`
+      : !rack ? 'Takmak için önce odadan bir raf seç.' : installBlocker(state, rack.id, result.spec);
+  // Güç kaynağı yetmiyorsa sistemi taşıyan en ucuz kaynağı öner (yedekli seçiliyse yedekli).
+  const psuFix = issue('psu') && result.issues.every((i) => i.part !== 'psu' || /yetersiz/.test(i.text))
+    ? suggestPsu(build, findPsu(build.psu)?.redundant ?? false) ?? suggestPsu(build)
+    : null;
   const nm = (n: { real: string; fict: string }): string => partName(n, real);
   const usedBays = build.driveCount + build.gpuCount * 0;
 
@@ -212,9 +246,27 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
           {!no3d && (
             <div className="assembly">
               <canvas ref={canvasRef} className="assembly-canvas" data-assembly aria-label="Açık sunucu kasasının 3D görünümü. Boş yuvaya tıkla: parça takılır. Dolu yuvaya tıkla: sökülür." />
-              <p className="assembly-hint">Boş bellek, disk ya da ekran kartı yuvasına tıkla: parça takılır. Dolu yuvaya tıkla: sökülür. Sürükle: kasayı döndür.</p>
+              <p className="assembly-hint">Parlayan yere tıkla: parça takılır. Takılı parçaya tıkla: sökülür. Renkli noktalar kablo bağlantılarıdır. Sürükle: kasayı döndür.</p>
             </div>
           )}
+          <div className="steps" role="group" aria-label="Montaj adımları" data-assembly-done={missing.length === 0 ? '1' : '0'}>
+            <span className="steps-title">Montaj <b>{stepTotal - missing.length}/{stepTotal}</b></span>
+            {(['board', 'cpu', 'psu'] as const).map((id) => (
+              <button key={id} type="button" className={`step${assembly[id] ? ' on' : ''}`} aria-pressed={assembly[id]} data-step={`mount-${id}`} title={assembly[id] ? 'Takılı. Sökmek için tıkla.' : 'Takmak için tıkla.'} onClick={() => applyMount(id)}>
+                {MOUNT_LABEL[id]}
+              </button>
+            ))}
+            {cables.map((id) => {
+              const on = assembly.cables.includes(id);
+              return (
+                <button key={id} type="button" className={`step${on ? ' on' : ''}`} aria-pressed={on} data-step={`cable-${id}`} title={on ? 'Bağlı. Ayırmak için tıkla.' : 'Bağlamak için tıkla.'} onClick={() => applyCable(id)}>
+                  <i className="step-dot" style={{ background: `#${CABLE_COLOR[id].toString(16).padStart(6, '0')}` }} aria-hidden="true" />
+                  {CABLE_LABEL[id]}
+                </button>
+              );
+            })}
+          </div>
+          {tip && <p className="callout tone-warn" role="status" data-assembly-tip><span>{tip}</span></p>}
           {no3d && (
             <>
               <div className="chassis-view" aria-hidden="true" data-slots={chassis?.slots ?? 1}>
@@ -243,8 +295,15 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             <ul className="issues" role="alert">
               {result.issues.map((i, k) => <li key={k}>{i.text}</li>)}
             </ul>
+          ) : missing.length > 0 ? (
+            <p className="callout tone-neutral"><span>Parçalar uyumlu. Şimdi montajı bitir: {missing.length} adım kaldı ({missing[0]!.text.replace(/\.$/, '')}).</span></p>
           ) : (
-            <p className="callout tone-good"><span>Parçalar uyumlu. {usedBays >= 0 && (rack ? '' : 'Takmak için pencereyi kapatıp bir raf seç ya da şablon olarak kaydet.')}</span></p>
+            <p className="callout tone-good"><span>Parçalar uyumlu, montaj tamam. {usedBays >= 0 && (rack ? '' : 'Takmak için pencereyi kapatıp bir raf seç ya da şablon olarak kaydet.')}</span></p>
+          )}
+          {psuFix && (
+            <button type="button" className="btn btn-xs" data-action="fix-psu" onClick={() => set({ psu: psuFix.id })}>
+              Uygun güç kaynağını seç: {nm(psuFix.name)} ({num(psuFix.capacityKw, 2)} kW{psuFix.redundant ? ', yedekli' : ''}) · {money(psuFix.price)}
+            </button>
           )}
           <p className="note">{CATALOG_DISCLAIMER}</p>
           <p className="note">Adlar: {real ? 'gerçek ürün aileleri' : 'kurgusal'} — menüden değiştirebilirsin. Raf: {rack ? OBJECTS[rack.type].name : 'seçili değil'}.</p>

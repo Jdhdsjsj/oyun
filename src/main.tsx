@@ -1,6 +1,11 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { readPrefs } from './game/storage';
 import './styles.css';
+
+// Tema ilk çizimden önce uygulanır: açılışta başka renkte bir an görünmez.
+const startTheme = readPrefs().theme;
+if (startTheme !== 'gece') document.documentElement.dataset.theme = startTheme;
 
 const host = document.getElementById('root');
 if (host) {

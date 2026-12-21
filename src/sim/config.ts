@@ -506,3 +506,13 @@ export type PayLevel = keyof typeof CREW.pay;
 export type ShiftId = keyof typeof CREW.shift;
 export const PAY_LEVELS = Object.keys(CREW.pay) as PayLevel[];
 export const SHIFT_IDS = Object.keys(CREW.shift) as ShiftId[];
+
+/** Zorluk seviyeleri: başlangıç parası ve felaketlerin sıklığı. Yalnızca kariyer modunda etkilidir. */
+export const DIFFICULTY_IDS = ['kolay', 'normal', 'zor'] as const;
+export type Difficulty = (typeof DIFFICULTY_IDS)[number];
+
+export const DIFFICULTIES: Record<Difficulty, { label: string; hint: string; startMoney: number; hazardGap: number }> = {
+  kolay: { label: 'Kolay', hint: 'Başlangıçta ₺22.000. Felaketler daha seyrek gelir.', startMoney: 22000, hazardGap: 1.6 },
+  normal: { label: 'Normal', hint: 'Başlangıçta ₺14.000. Felaketler olağan sıklıkta.', startMoney: CONFIG.economy.startMoney, hazardGap: 1 },
+  zor: { label: 'Zor', hint: 'Başlangıçta ₺10.000. Felaketler daha sık gelir.', startMoney: 10000, hazardGap: 0.65 },
+};
