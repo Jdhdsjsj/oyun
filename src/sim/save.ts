@@ -13,7 +13,7 @@
 import { evaluateBuild, LEGACY_SPECS } from './build';
 import { findIsp, type BuildParts } from './catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS } from './company';
-import { CONFIG, CREW, objectDef, STAFF_ROLES, ROOMS, type StaffRole } from './config';
+import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF_ROLES, ROOMS, type StaffRole } from './config';
 import { newCrewMember } from './crew';
 import { researchDef } from './research';
 import { readHazardState } from './hazards';
@@ -23,8 +23,8 @@ import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
 import { clamp, safe } from './num';
 import { createRng } from './rng';
 import type {
-  ActiveContract, ActiveMission, ChronicleEntry, ContractOffer, DayLedger, DayReport, GameFlags, GameState, Incident,
-  JobType, LogEntry, Memento, MissionOffer, PartKind, PlacedObject, Resources, Rot, SavedTemplate, ServerSpec, ServerUnit,
+  ActiveContract, ActiveMission, ChronicleEntry, ClientRecord, ContractOffer, DayLedger, DayReport, GameFlags, GameState, Incident,
+  InboxKind, InboxMessage, JobType, LogEntry, Memento, MissionOffer, PartKind, PlacedObject, Resources, Rot, SavedTemplate, ServerSpec, ServerUnit,
   Severity,
 } from './types';
 
@@ -262,6 +262,14 @@ function readContracts(v: unknown): ActiveContract[] {
       endMinute,
       satisfaction: clamp(reqNumber(raw.satisfaction, 'memnuniyet'), 0, 100),
       earned: Math.max(0, reqNumber(raw.earned, 'sözleşme kazancı')),
+      // Eski kayıtlardaki sözleşmeler başlamış sayılır: geriye dönük gecikme cezası kesilmez.
+      started: raw.started !== false,
+      lateTicks: Math.max(0, Math.round(safe(raw.lateTicks))),
+      dayAcc: Math.max(0, safe(raw.dayAcc)),
+      dayTicks: Math.max(0, Math.round(safe(raw.dayTicks))),
+      shortTicks: Math.max(0, Math.round(safe(raw.shortTicks))),
+      complainedDay: Math.max(0, Math.round(safe(raw.complainedDay))),
+      ...(raw.loyal === true ? { loyal: true } : {}),
     };
   });
 }
@@ -270,7 +278,7 @@ function readOffers(v: unknown): ContractOffer[] {
   if (!Array.isArray(v)) throw new SaveError('Teklif listesi eksik.');
   return v.slice(0, 12).map((raw) => {
     if (!isObj(raw)) throw new SaveError('Teklif listesinde bozuk bir kayıt var.');
-    return { ...readContractBase(raw, 'teklif'), expiresDay: reqInt(raw.expiresDay, 'teklif son günü') };
+    return { ...readContractBase(raw, 'teklif'), expiresDay: reqInt(raw.expiresDay, 'teklif son günü'), ...(raw.loyal === true ? { loyal: true } : {}) };
   });
 }
 
@@ -428,6 +436,37 @@ function readIncidents(v: unknown, objects: readonly PlacedObject[]): Incident[]
   return out;
 }
 
+const INBOX_KINDS: readonly InboxKind[] = ['bilgi', 'sikayet', 'tesekkur', 'ceza'];
+const REPLIES = ['bekliyor', 'ozur', 'indirim', 'temsilci', 'yanitsiz'] as const;
+
+function readInbox(v: unknown): InboxMessage[] {
+  if (!Array.isArray(v)) return [];
+  const out: InboxMessage[] = [];
+  for (const raw of v.slice(-CUSTOMER_RULES.inboxLimit)) {
+    if (!isObj(raw) || !Number.isInteger(raw.id) || !INBOX_KINDS.includes(raw.kind as InboxKind)) continue;
+    const message: InboxMessage = {
+      id: raw.id as number, minute: Math.max(0, Math.round(safe(raw.minute))), kind: raw.kind as InboxKind,
+      from: str(raw.from, 'Müşteri', 60), person: str(raw.person, 'Yetkili', 60), subject: str(raw.subject, '', 120), body: str(raw.body, '', 600),
+      read: raw.read === true,
+    };
+    if (typeof raw.contractId === 'number' && Number.isInteger(raw.contractId)) message.contractId = raw.contractId;
+    if (message.kind === 'sikayet') message.reply = (REPLIES as readonly string[]).includes(raw.reply as string) ? (raw.reply as InboxMessage['reply']) : 'yanitsiz';
+    out.push(message);
+  }
+  return out;
+}
+
+function readClients(v: unknown): Record<string, ClientRecord> {
+  if (!isObj(v)) return {};
+  const out: Record<string, ClientRecord> = {};
+  for (const [name, raw] of Object.entries(v).slice(0, 200)) {
+    if (!isObj(raw) || name.length === 0 || name.length > 60) continue;
+    const count = (x: unknown): number => Math.max(0, Math.round(safe(x)));
+    out[name] = { deals: count(raw.deals), good: count(raw.good), bad: count(raw.bad), bannedUntilDay: count(raw.bannedUntilDay) };
+  }
+  return out;
+}
+
 /** Çalışan ayrıntıları: yalnızca ekipteki roller okunur; eksik ya da bozuk alanlar varsayılan değeri alır. */
 function readCrew(v: unknown, staff: readonly StaffRole[]): GameState['crew'] {
   const raw = isObj(v) ? v : {};
@@ -477,6 +516,7 @@ function readState(raw: unknown): GameState {
   const mission = readMission(raw.mission);
   const templates = readTemplates(raw.templates);
   const incidents = readIncidents(raw.incidents, objects);
+  const inbox = readInbox(raw.inbox);
   const tick = CONFIG.time.tickMinutes;
   const minute = Math.max(0, Math.round(reqNumber(raw.minute, 'oyun zamanı') / tick) * tick);
   let maxId = 0;
@@ -488,6 +528,7 @@ function readState(raw: unknown): GameState {
   for (const o of offers) maxId = Math.max(maxId, o.id);
   for (const t of templates) maxId = Math.max(maxId, t.id);
   for (const i of incidents) maxId = Math.max(maxId, i.id);
+  for (const m of inbox) maxId = Math.max(maxId, m.id);
   if (missionOffer) maxId = Math.max(maxId, missionOffer.id);
   if (mission) maxId = Math.max(maxId, mission.id);
   const cells = CONFIG.grid.w * CONFIG.grid.d;
@@ -557,6 +598,8 @@ function readState(raw: unknown): GameState {
     techRackId: null,
     research: readResearch(raw.research, minute),
     hazards: readHazardState(raw.hazards, seed, minute, objects),
+    inbox,
+    clients: readClients(raw.clients),
     unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));

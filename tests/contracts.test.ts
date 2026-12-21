@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONFIG, TICKS_PER_DAY, TICK_DAYS } from '../src/sim/config';
+import { CUSTOMER_RULES, CONFIG, TICKS_PER_DAY, TICK_DAYS } from '../src/sim/config';
 import { acceptOffer, placeObject, refreshOffers, refreshOffersBlocker } from '../src/sim/actions';
 import { previewService } from '../src/sim/capacity';
 import {
@@ -151,7 +151,8 @@ test('eksik hizmette gelir aynı oranda düşer, memnuniyet azalır, sonunda mü
   assert.equal(later.state.contracts.length, 0, 'müşteri ayrıldı');
   assert.ok(later.events.some((e) => e.kind === 'notice' && /feshetti/.test(e.text)));
   const penalties = later.state.history.reduce((sum, r) => sum + r.penalties, 0) + later.state.ledger.penalties;
-  assert.equal(penalties, 2000);
+  // Fesih cezasına ek olarak, müşterinin ayrılmadan önceki günü için SLA cezası da kesilir (yarım hizmet → en yüksek oran).
+  assert.equal(penalties, 2000 + 1000 * CUSTOMER_RULES.slaPenaltyMax);
   assert.ok(later.state.reputation < startRep, 'itibar düşer');
   assert.ok(later.state.chronicle.some((e) => e.kind === 'yorum' && /ayrıldı/.test(e.title)), 'şirket geçmişine yazılır');
 });

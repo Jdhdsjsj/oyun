@@ -35,7 +35,8 @@ export function res(partial: Partial<Resources>): Resources {
 export function contract(id: number, req: Partial<Resources>, income: number, days = 30, extra: Partial<ActiveContract> = {}): ActiveContract {
   return {
     id, customer: `Test ${id}`, blurb: '', profile: 'web', req: res(req), dailyIncome: income, durationDays: days,
-    penalty: income * 2, sla: 0.99, startMinute: 0, endMinute: days * 1440, satisfaction: 75, earned: 0, ...extra,
+    penalty: income * 2, sla: 0.99, startMinute: 0, endMinute: days * 1440, satisfaction: 75, earned: 0,
+    started: true, lateTicks: 0, dayAcc: 0, dayTicks: 0, shortTicks: 0, complainedDay: 0, ...extra,
   };
 }
 

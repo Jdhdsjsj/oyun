@@ -89,6 +89,8 @@ export interface ContractOffer {
   sla: number;
   /** Teklif bu günün başında listeden kalkar. */
   expiresDay: number;
+  /** Sadık müşterinin teklifi: biraz daha çok öder. */
+  loyal?: boolean;
 }
 
 export interface ActiveContract extends Omit<ContractOffer, 'expiresDay'> {
@@ -98,6 +100,45 @@ export interface ActiveContract extends Omit<ContractOffer, 'expiresDay'> {
   satisfaction: number;
   /** Bugüne kadar bu sözleşmeden kazanılan toplam. */
   earned: number;
+  /** Hizmet ilk kez tam olarak verildi mi? Verilmediyse devreye alma süresi işler. */
+  started: boolean;
+  /** Devreye alma süresi dolduktan sonra hizmetin eksik kaldığı adım sayısı (gecikme cezasının ölçüsü). */
+  lateTicks: number;
+  /** Bugünkü hizmet oranı birikimi (günlük SLA ölçümü). */
+  dayAcc: number;
+  dayTicks: number;
+  /** Hizmetin kesintisiz eksik kaldığı adım sayısı (şikâyet eşiği). */
+  shortTicks: number;
+  /** Müşterinin en son şikâyet yazdığı gün. */
+  complainedDay: number;
+}
+
+export type InboxKind = 'bilgi' | 'sikayet' | 'tesekkur' | 'ceza';
+
+/** Müşteriden gelen mesaj. Şikâyetler yanıt bekler. */
+export interface InboxMessage {
+  id: number;
+  minute: number;
+  kind: InboxKind;
+  /** Müşteri (şirket) adı. */
+  from: string;
+  /** Mesajı yazan muhatap. */
+  person: string;
+  subject: string;
+  body: string;
+  read: boolean;
+  contractId?: number;
+  /** Yalnızca şikâyetlerde: yanıt durumu. */
+  reply?: 'bekliyor' | 'ozur' | 'indirim' | 'temsilci' | 'yanitsiz';
+}
+
+/** Bir müşteriyle geçmiş: kaç iş yapıldı, kaçı iyi bitti, kaçı fesihle bitti. */
+export interface ClientRecord {
+  deals: number;
+  good: number;
+  bad: number;
+  /** Küsen müşteri bu güne kadar teklif vermez. */
+  bannedUntilDay: number;
 }
 
 /** Hikâyeli görev teklifi: hazırlık süresi sonunda başlayan, belirli süre yüksek talep getiren özel iş. */
@@ -358,6 +399,10 @@ export interface GameState {
   techRackId: number | null;
   research: ResearchState;
   hazards: HazardState;
+  /** Müşterilerden gelen mesajlar (en yeni sonda). */
+  inbox: InboxMessage[];
+  /** Müşteri adı → o müşteriyle geçmiş. */
+  clients: Record<string, ClientRecord>;
 }
 
 export type GameEvent =

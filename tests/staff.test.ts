@@ -185,8 +185,9 @@ test('beş rol vardır; müşteri temsilcisi memnuniyeti, enerji mühendisi fatu
   const { state } = facility(2);
   // Kapasitenin iki katını isteyen müşteri: hizmet yarım, memnuniyet düşer.
   const hard: GameState = { ...state, contracts: [contract(1, { cpu: 96, ram: 8, storage: 1, net: 10 }, 2000, 75)] };
-  const plain = runTicks(hard, 60).state.contracts[0]!.satisfaction;
-  const cared = runTicks(must(hireStaff(hard, 'musteri')), 60).state.contracts[0]!.satisfaction;
+  // İlk iki saat ölçülür: üçüncü saatte müşteri şikâyet yazar ve temsilci ayrıca özür diler (customers.test.ts).
+  const plain = runTicks(hard, 12).state.contracts[0]!.satisfaction;
+  const cared = runTicks(must(hireStaff(hard, 'musteri')), 12).state.contracts[0]!.satisfaction;
   assert.ok(plain < 75 && cared < 75 && cared > plain, `temsilciyle düşüş yavaşlar (${plain.toFixed(2)} → ${cared.toFixed(2)})`);
   assert.ok(Math.abs((75 - cared) / (75 - plain) - STAFF_EFFECTS.satLossFactor) < 0.02);
   const easy: GameState = { ...state, contracts: [contract(1, { cpu: 24, ram: 8, storage: 1, net: 10 }, 2000, 40)] };

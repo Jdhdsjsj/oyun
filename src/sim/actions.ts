@@ -6,7 +6,7 @@ import { networkSummary } from './network';
  */
 import { evaluateBuild, specFromTemplate } from './build';
 import { findIsp, findPrebuilt, type BuildParts } from './catalog';
-import { CONFIG, CREW, objectDef, STAFF, type StaffRole, ROOMS, type PayLevel, type ShiftId } from './config';
+import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF, type StaffRole, ROOMS, type PayLevel, type ShiftId } from './config';
 import { crewMember, newCrewMember } from './crew';
 import { isRack, usedSlots } from './capacity';
 import { activate, fillOffers } from './contracts';
@@ -15,6 +15,7 @@ import { PART_LABEL, replaceCost } from './faults';
 import { canPlace, describePlacementFailure } from './grid';
 import { startMission } from './missions';
 import { researchBlocker, researchDef } from './research';
+import { blockedNames, loyalNames } from './customers';
 import { canAfford, clamp, safe } from './num';
 import { createRng } from './rng';
 import type {
@@ -460,6 +461,7 @@ export function refreshOffers(prev: GameState): ActionResult {
   const snap = computeSnapshot(state);
   const filled = fillOffers(rng, [], state.contracts, state.nextId, {
     day, nominalCpu: snap.nominal.cpu, nominalGpu: snap.nominal.gpu, reputation: state.reputation,
+    loyal: loyalNames(state), blocked: blockedNames(state, day),
   });
   state.offers = filled.offers;
   state.nextId = filled.nextId;
@@ -644,6 +646,49 @@ export function setRackUplink(prev: GameState, rackId: number, switchId: number 
     return fail(`${objectLabel(sw)} üzerinde boş giriş yok. Önce başka bir rafı bu anahtardan ayır ya da daha büyük bir anahtar koy.`);
   }
   return done(state, `${objectLabel(rack)} kablosu ${objectLabel(sw)} anahtarına takıldı.`);
+}
+
+/** Gelen kutusundaki tüm mesajları okundu işaretler. */
+export function markInboxRead(prev: GameState): ActionResult {
+  if (!prev.inbox.some((m) => !m.read)) return fail('Okunmamış mesaj yok.');
+  const state = cloneState(prev);
+  for (const m of state.inbox) m.read = true;
+  return done(state, 'Mesajlar okundu olarak işaretlendi.');
+}
+
+/**
+ * Bir şikâyeti yanıtlar. `ozur`: bedava, memnuniyeti biraz toparlar. `indirim`: günlük gelirin bir kısmı iade edilir,
+ * memnuniyet belirgin biçimde yükselir.
+ */
+export function respondComplaint(prev: GameState, messageId: number, reply: string): ActionResult {
+  const stop = blocked(prev);
+  if (stop) return fail(stop);
+  if (reply !== 'ozur' && reply !== 'indirim') return fail('Bilinmeyen yanıt türü.');
+  const original = prev.inbox.find((m) => m.id === messageId && m.kind === 'sikayet');
+  if (!original) return fail('Bu şikâyet artık yok.');
+  if (original.reply !== 'bekliyor') return fail('Bu şikâyet zaten kapanmış.');
+  const state = cloneState(prev);
+  const message = state.inbox.find((m) => m.id === messageId);
+  const contract = state.contracts.find((c) => c.id === original.contractId);
+  if (!message) return fail('Bu şikâyet artık yok.');
+  if (!contract) {
+    message.reply = 'yanitsiz';
+    message.read = true;
+    return done(state, `${message.from} ile sözleşme sona ermiş; şikâyet kapatıldı.`);
+  }
+  message.read = true;
+  if (reply === 'ozur') {
+    message.reply = 'ozur';
+    contract.satisfaction = clamp(contract.satisfaction + CUSTOMER_RULES.apologyBoost, 0, 100);
+    return done(state, `${message.person} arandı ve özür dilendi: ${contract.customer} biraz yatıştı.`);
+  }
+  const cost = contract.dailyIncome * CUSTOMER_RULES.discountRatio;
+  if (!affordable(state, cost)) return fail(notEnoughMoney(cost, state.money));
+  message.reply = 'indirim';
+  state.money -= cost;
+  state.ledger.penalties += cost;
+  contract.satisfaction = clamp(contract.satisfaction + CUSTOMER_RULES.discountBoost, 0, 100);
+  return done(state, `${contract.customer} için ${tl(cost)} indirim yapıldı: memnuniyet belirgin biçimde toparlandı.`);
 }
 
 /** Bir araştırma konusunu başlatır: bedeli peşin kesilir, süresi dolunca etkisi kalıcı olur. */

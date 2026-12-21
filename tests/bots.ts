@@ -5,7 +5,7 @@
 import { ISP_PLANS } from '../src/sim/catalog';
 import { CONFIG, OBJECTS, TICKS_PER_DAY, type ObjectTypeId } from '../src/sim/config';
 import {
-  acceptMission, acceptOffer, callTechnician, freeSlots, installTemplate, placeObject, setIspPlan, templateSpec,
+  acceptMission, acceptOffer, callTechnician, freeSlots, installTemplate, placeObject, respondComplaint, setIspPlan, templateSpec,
 } from '../src/sim/actions';
 import { RESOURCE_KEYS } from '../src/sim/capacity';
 import { computeSnapshot, createNewGame, stepTick, type Snapshot, lockedRooms } from '../src/sim/engine';
@@ -146,6 +146,8 @@ export const slowBot: Bot = {
     let s = state;
     const reserve = 1500;
     for (const inc of s.incidents) if (inc.technicianEta === null) s = apply(s, callTechnician(s, inc.id));
+    // Özenli oyuncu müşteri şikâyetlerini yanıtsız bırakmaz (özür bedavadır).
+    for (const m of s.inbox) if (m.kind === 'sikayet' && m.reply === 'bekliyor') s = apply(s, respondComplaint(s, m.id, 'ozur'));
     const hold = pendingMission(s, snap);
     const wantedNet = Math.max(0, ...s.offers.map((o) => o.req.net));
     s = ensureNetwork(s, snap, snap.demand.net + hold.net + wantedNet, reserve);

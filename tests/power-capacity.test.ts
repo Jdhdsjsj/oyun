@@ -73,7 +73,7 @@ test('hizmet: her sözleşme yalnızca kullandığı kaynaklardaki eksikten etki
 test('kapasite iki kez sayılmaz: toplam talep kapasiteyi aşınca herkes aynı oranda eksik alır', () => {
   let s = must(placeObject(rich(), 'rack_s', 2, 2, 0));
   s = add(s, s.objects.at(-1)!.id, 'bal');
-  const one = { id: 1, customer: 'A', blurb: '', profile: 'web' as const, req: res({ cpu: 18, ram: 16, storage: 1, net: 10 }), dailyIncome: 500, durationDays: 9, penalty: 0, sla: 0.99, startMinute: 0, endMinute: 9999, satisfaction: 75, earned: 0 };
+  const one = { id: 1, customer: 'A', blurb: '', profile: 'web' as const, req: res({ cpu: 18, ram: 16, storage: 1, net: 10 }), dailyIncome: 500, durationDays: 9, penalty: 0, sla: 0.99, startMinute: 0, endMinute: 9999, satisfaction: 75, earned: 0, started: true, lateTicks: 0, dayAcc: 0, dayTicks: 0, shortTicks: 0, complainedDay: 0 };
   const two = { ...one, id: 2, customer: 'B' };
   const alone = computeSnapshot({ ...s, contracts: [one] });
   assert.equal(alone.contractService[1], 1);

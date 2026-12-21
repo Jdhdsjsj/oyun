@@ -36,11 +36,13 @@ test('güçlü ama soğutması yetersiz kurulum: ısınır, yavaşlar, müşteri
     assert.ok(r.totals.income < slow.totals.income, 'geliri dengeli tesisin altında kalır');
     assert.ok(r.minNetRatio >= 0.99, 'sorun ağda değil, ısıda');
   }
-  assert.ok(runs.hot!.filter((r) => r.peakTemp > 38).length >= 3, 'çoğu oyunda raflar 38 °C üstüne çıkar');
+  // Cezalar bu oyun tarzının büyümesini de frenler; yine de oyunların en az yarısında raflar 38 °C üstüne çıkar.
+  assert.ok(runs.hot!.filter((r) => r.peakTemp > 38).length >= 2, 'oyunların en az yarısında raflar 38 °C üstüne çıkar');
   const mean = (g: BotResult[]): number => g.reduce((sum, r) => sum + r.peakTemp, 0) / g.length;
   assert.ok(mean(runs.hot!) > mean(runs.slow!) + 4, `ortalamada dengeli tesisten belirgin biçimde sıcak (${mean(runs.hot!).toFixed(1)} / ${mean(runs.slow!).toFixed(1)} °C)`);
   assert.ok(runs.hot!.filter((r) => r.bankruptDay !== null).length >= 2, 'oyunların en az yarısında iflas eder');
-  assert.ok(runs.hot!.filter((r) => r.minService < 0.7).length >= 3, 'hizmet düzeyi belirgin düşer');
+  assert.ok(runs.hot!.filter((r) => r.minService < 0.85).length >= 3, 'hizmet düzeyi belirgin düşer');
+  assert.ok(runs.hot!.filter((r) => r.minService < 0.7).length >= 2, 'oyunların en az yarısında hizmet %70 altına iner');
 });
 
 test('ağ ve elektriği ihmal eden hızlı büyüme: önce öne geçer, sonra hizmet veremez ve batar', () => {

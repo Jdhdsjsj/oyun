@@ -468,6 +468,37 @@ export const HAZARDS = {
   },
 } as const;
 
+/**
+ * Müşteri ilişkileri: gelen kutusu, devreye alma süresi ve gecikme cezası, günlük SLA cezası, şikâyetler, sadakat.
+ */
+export const CUSTOMER_RULES = {
+  inboxLimit: 40,
+  /** İmzadan sonra hizmetin tam başlaması için tanınan süre (saat). */
+  startGraceHours: 6,
+  /** Geciken her saat için ceza: günlük gelirin bu oranı; en çok lateFeeCapHours saatlik ceza kesilir. */
+  lateFeePerHour: 0.01,
+  lateFeeCapHours: 24,
+  /** Günlük SLA cezası = günlük gelir × (taban + (söz − gerçekleşen) × çarpan), en çok slaPenaltyMax. */
+  slaPenaltyBase: 0.01,
+  slaPenaltyPerPoint: 0.5,
+  slaPenaltyMax: 0.15,
+  /** Hizmet bu kadar saat kesintisiz aksarsa müşteri şikâyet yazar (günde en çok bir kez). */
+  complaintAfterHours: 3,
+  apologyBoost: 4,
+  /** İndirim: günlük gelirin bu oranı kadar iade; memnuniyete etkisi. */
+  discountRatio: 0.3,
+  discountBoost: 15,
+  /** Gün sonuna kadar yanıtlanmayan şikâyetin memnuniyete etkisi. */
+  ignoredPenalty: 4,
+  /** Sözleşme bu memnuniyetin üstünde biterse müşteri teşekkür eder ve "iyi iş" sayılır. */
+  thanksAt: 90,
+  /** Bu kadar iyi işten sonra müşteri sadık olur ve tekliflerinde bu oranda fazla öder. */
+  loyalAfter: 2,
+  loyalBonus: 1.08,
+  /** Sözleşmeyi fesheden müşteri bu kadar gün teklif vermez. */
+  banDays: 10,
+} as const;
+
 /** Su baskınında devre dışı kalan, yere kurulu elektrik cihazları. */
 export const FLOOD_SENSITIVE: readonly ObjectKind[] = ['pdu', 'ups', 'generator', 'switch', 'firewall'];
 

@@ -17,6 +17,7 @@ import { isOutage, powerSummary, serverDrawKw, type PowerSummary } from './power
 import { createRng } from './rng';
 import { opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew } from './crew';
 import { researchMods, solarDailyKwh, stepResearch } from './research';
+import { blockedNames, closeCustomerDay, contractCancelled, contractCompleted, loyalNames, trackContract, welcomeMessage } from './customers';
 import { ddosResidualMbps, ddosUsableShare, fireOrigin, newHazardState, offlineObjectIds, stepHazards } from './hazards';
 import {
   footprintTemperature, healthLossPerHour, relaxTemperatures, roomTemperature, targetTemperatures, tempBand,
@@ -148,8 +149,10 @@ export function signOffer(state: GameState, offerId: number): ContractOffer | nu
   const offer = state.offers[index];
   if (!offer) return null;
   state.offers.splice(index, 1);
-  state.contracts.push(activate(offer, state.minute));
+  const contract = activate(offer, state.minute);
+  state.contracts.push(contract);
   state.flags.everAccepted = true;
+  welcomeMessage(state, contract);
   return offer;
 }
 
@@ -263,6 +266,8 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     techRackId: null,
     research: { done: [], active: null },
     hazards: newHazardState(seed),
+    inbox: [],
+    clients: {},
   };
 }
 
@@ -730,15 +735,19 @@ export function stepTick(prev: GameState): StepResult {
     // Müşteri temsilcisi düşüşü yavaşlatır, toparlanmayı hızlandırır.
     const care = scaleEffect(nextSat < c.satisfaction ? STAFF_EFFECTS.satLossFactor : STAFF_EFFECTS.satGainFactor, careEff);
     c.satisfaction = clamp(c.satisfaction + (nextSat - c.satisfaction) * care, 0, 100);
+    // Müşteri ilişkisi: devreye alma ve gecikme cezası, günlük hizmet ölçümü, şikâyet.
+    for (const n of trackContract(state, c, service, C.fullServiceAt, careEff)) notice(state, events, n.severity, n.text);
     if (c.satisfaction <= 0) {
       state.money -= c.penalty;
       state.ledger.penalties += c.penalty;
+      contractCancelled(state, c);
       state.reputation = clamp(state.reputation - C.cancelReputationLoss, 0, 100);
       notice(state, events, 'danger', `${c.customer} sözleşmeyi feshetti: hizmet uzun süre eksik kaldı. Ceza ${tl(c.penalty)}.`);
       pushChronicle(state, 'yorum', `${c.customer} ayrıldı`, rng.pick(REVIEWS_BAD));
       continue;
     }
     if (endMinute >= c.endMinute) {
+      contractCompleted(state, c);
       const delta = completionReputationDelta(c.satisfaction);
       state.reputation = clamp(state.reputation + delta, 0, 100);
       let bonusText = '';
@@ -880,6 +889,8 @@ export function stepTick(prev: GameState): StepResult {
   sanitizeState(state);
 
   if (state.minute % 1440 === 0) {
+    // Müşterilerin gün sonu değerlendirmesi (SLA cezaları) günün defteri kapanmadan önce işlenir.
+    for (const n of closeCustomerDay(state)) notice(state, events, n.severity, n.text);
     const report = closeDay(state, state.dayMaxTemp);
     state.history.push(report);
     const extra = state.history.length - CONFIG.limits.historyDays;
@@ -896,6 +907,7 @@ export function stepTick(prev: GameState): StepResult {
     const kept = state.offers.filter((o) => o.expiresDay > newDay);
     const filled = fillOffers(dayRng, kept, state.contracts, state.nextId, {
       day: newDay, nominalCpu: after.nominal.cpu, nominalGpu: after.nominal.gpu, reputation: state.reputation,
+      loyal: loyalNames(state), blocked: blockedNames(state, newDay),
     });
     state.offers = filled.offers;
     state.nextId = filled.nextId;

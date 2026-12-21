@@ -2,7 +2,7 @@
  * Müşteri teklifleri ve sözleşme kuralları.
  * Beş iş türü farklı kaynakları ister; müşteri adları kurgusaldır, gerçek şirketleri taklit etmez.
  */
-import { CONFIG } from './config';
+import { CONFIG, CUSTOMER_RULES } from './config';
 import { clamp, safe } from './num';
 import type { Rng } from './rng';
 import type { ActiveContract, ContractOffer, JobType, Resources } from './types';
@@ -127,19 +127,27 @@ export interface OfferContext {
   size: SizeClass;
   /** GPU isteyen işlere izin var mı (listede zaten bir tane varsa ve GPU yoksa hayır). */
   allowGpu: boolean;
+  /** Sadık müşteriler: teklifleri biraz daha çok öder. */
+  loyal?: ReadonlySet<string>;
+  /** Küsen müşteriler: başka seçenek varken teklif vermezler. */
+  blocked?: ReadonlySet<string>;
 }
 
 export function generateOffer(rng: Rng, ctx: OfferContext): ContractOffer {
   const allowed = CUSTOMERS.filter((c) => ctx.allowGpu || PROFILES[c.profile].gpuPerCpu === 0);
-  const free = allowed.filter((c) => !ctx.usedNames.has(c.name));
-  const customer = rng.pick(free.length > 0 ? free : allowed);
+  const blocked = ctx.blocked ?? new Set<string>();
+  const free = allowed.filter((c) => !ctx.usedNames.has(c.name) && !blocked.has(c.name));
+  const open = allowed.filter((c) => !blocked.has(c.name));
+  const customer = rng.pick(free.length > 0 ? free : open.length > 0 ? open : allowed);
   const profile = PROFILES[customer.profile];
   const [lo, hi] = SIZE_RANGE[ctx.size];
   const req = requirementFor(rng, profile, ctx.nominalCpu, ctx.nominalGpu, lo, hi, reputationCpuCap(ctx.reputation));
   const sla = rng.pick(profile.slas);
   const repBonus = 0.92 + clamp(ctx.reputation, 0, 100) * 0.0015;
   const margin = profile.margin * slaInfo(sla).margin * rng.range(0.93, 1.07) * repBonus;
-  const dailyIncome = contractIncome(req, margin);
+  // Sadakat primi rastgele sayı tüketmez: aynı tohum, sadakat olsun olmasın aynı teklif sırasını verir.
+  const loyal = ctx.loyal?.has(customer.name) === true;
+  const dailyIncome = contractIncome(req, loyal ? margin * CUSTOMER_RULES.loyalBonus : margin);
   return {
     id: ctx.id,
     customer: customer.name,
@@ -151,6 +159,7 @@ export function generateOffer(rng: Rng, ctx: OfferContext): ContractOffer {
     penalty: dailyIncome * C.penaltyDays,
     sla,
     expiresDay: ctx.day + rng.int(2, 3),
+    ...(loyal ? { loyal: true } : {}),
   };
 }
 
@@ -165,6 +174,10 @@ export interface FillContext {
   nominalCpu: number;
   nominalGpu: number;
   reputation: number;
+  /** Sadık müşterilerin adları. */
+  loyal?: readonly string[];
+  /** Şu an teklif vermeyen (küsen) müşterilerin adları. */
+  blocked?: readonly string[];
 }
 
 /** Teklif listesini `offerCount` adede tamamlar. */
@@ -178,13 +191,15 @@ export function fillOffers(
   const out = offers.slice();
   let id = nextId;
   let added = 0;
+  const loyal = new Set<string>(ctx.loyal ?? []);
+  const blocked = new Set<string>(ctx.blocked ?? []);
   while (out.length < C.offerCount) {
     const used = new Set<string>([...out.map((o) => o.customer), ...active.map((a) => a.customer)]);
     const size = SIZE_PATTERN[out.length % SIZE_PATTERN.length] ?? 'medium';
     const gpuOffers = out.filter((o) => o.req.gpu > 0).length;
     // GPU'su olmayan tesise en fazla bir GPU işi gösterilir: yatırım fikri verir, listeyi doldurmaz.
     const allowGpu = ctx.nominalGpu > 0 ? gpuOffers < 2 : gpuOffers < 1 && out.length > 0;
-    out.push(generateOffer(rng, { id, day: ctx.day, nominalCpu: ctx.nominalCpu, nominalGpu: ctx.nominalGpu, reputation: ctx.reputation, usedNames: used, size, allowGpu }));
+    out.push(generateOffer(rng, { id, day: ctx.day, nominalCpu: ctx.nominalCpu, nominalGpu: ctx.nominalGpu, reputation: ctx.reputation, usedNames: used, size, allowGpu, loyal, blocked }));
     id++;
     added++;
   }
@@ -206,6 +221,13 @@ export function activate(offer: ContractOffer, minute: number): ActiveContract {
     endMinute: minute + offer.durationDays * 1440,
     satisfaction: C.startSatisfaction,
     earned: 0,
+    started: false,
+    lateTicks: 0,
+    dayAcc: 0,
+    dayTicks: 0,
+    shortTicks: 0,
+    complainedDay: 0,
+    ...(offer.loyal ? { loyal: true } : {}),
   };
 }
 
