@@ -3,7 +3,7 @@
  * Buradaki her şey saf fonksiyondur: aynı durum → aynı sonuç. Çizim ve arayüz bu dosyayı bilmez.
  */
 import { findIsp } from './catalog';
-import { CONFIG, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
+import { CONFIG, HAZARDS, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
 import {
   contractService, demandOf, effectiveCapacity, installedCapacity, isRack, isRunning, nominalCapacity, serviceInfo,
   usedSlots, utilization, RESOURCE_LABEL, type ResourceKey, type ResourceRatios, addResources, previewService } from './capacity';
@@ -17,12 +17,13 @@ import { isOutage, powerSummary, serverDrawKw, type PowerSummary } from './power
 import { createRng } from './rng';
 import { opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew } from './crew';
 import { researchMods, solarDailyKwh, stepResearch } from './research';
+import { ddosResidualMbps, ddosUsableShare, fireOrigin, newHazardState, offlineObjectIds, stepHazards } from './hazards';
 import {
   footprintTemperature, healthLossPerHour, relaxTemperatures, roomTemperature, targetTemperatures, tempBand,
   tempPerformance, type CoolSource, type HeatSource, type TempBand,
 } from './thermal';
 import type {
-  ChronicleEntry, DayLedger, DayReport, GameEvent, GameMode, GameState, PlacedObject, Resources, Severity, ContractOffer } from './types';
+  ActiveHazard, ChronicleEntry, DayLedger, DayReport, GameEvent, GameMode, GameState, PlacedObject, Resources, Severity, ContractOffer } from './types';
 
 export const FREE_MODE_MONEY = 9_999_999;
 
@@ -87,6 +88,12 @@ export interface Snapshot {
   opsTemp: number;
   /** Rol → şu anki verim (0 = vardiya dışında). Yalnızca ekipteki roller. */
   staffEff: Partial<Record<StaffRole, number>>;
+  /** Süren felaket (yoksa null). */
+  hazard: ActiveHazard | null;
+  /** Felaket yüzünden şu an çalışmayan nesneler. */
+  offlineIds: number[];
+  /** Güvenlik duvarının süzemediği saldırı trafiği (Mbps). */
+  ddosMbps: number;
   dailyNet: number;
   heatSources: HeatSource[];
   coolSources: CoolSource[];
@@ -255,6 +262,7 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     unlocked: [],
     techRackId: null,
     research: { done: [], active: null },
+    hazards: newHazardState(seed),
   };
 }
 
@@ -268,8 +276,12 @@ export function missionRunning(state: GameState): boolean {
 }
 
 export function computeSnapshot(state: GameState): Snapshot {
-  const objects = state.objects;
+  // Su altındaki ya da yanan altyapı cihazları güç, ağ ve soğutma hesabına girmez.
+  const offlineIds = offlineObjectIds(state);
+  const objects = offlineIds.length > 0 ? state.objects.filter((o) => !offlineIds.includes(o.id)) : state.objects;
   const net = networkSummary(objects, state.net);
+  const ddosMbps = ddosResidualMbps(state, objects);
+  if (ddosMbps > 0) net.capacityMbps *= ddosUsableShare(ddosMbps, net.capacityMbps);
   const connected = (rack: PlacedObject): boolean => net.links[rack.id] !== null && net.links[rack.id] !== undefined;
   const missionActive = missionRunning(state);
   const demand = demandOf(state.contracts, missionActive && state.mission ? state.mission.req : null);
@@ -363,6 +375,9 @@ export function computeSnapshot(state: GameState): Snapshot {
       heatSources.push({ fp: objectFootprint(obj), kw });
     }
   }
+  const burning = fireOrigin(state);
+  if (burning) heatSources.push({ fp: objectFootprint(burning), kw: HAZARDS.fire.heatKw });
+  const hazard = state.hazards?.active ?? null;
   const roomTemp = roomTemperature(heatKw, coolingKw);
   const perContract: Record<number, number> = {};
   let incomeFull = 0;
@@ -377,7 +392,7 @@ export function computeSnapshot(state: GameState): Snapshot {
   const avgService = incomeFull > 0 ? clamp(dailyIncome / incomeFull, 0, 1) : missionActive ? missionService : 1;
   // Günlük fatura tahmini: güneş panelleri gün boyunca karşılayabildiği kadarını şebekeden düşer.
   const dailyElectricity = power.outage ? 0 : Math.max(0, power.consumedKw * 24 - solarDailyKwh(mods.solarPeakKw, power.consumedKw)) * electricityPrice(state);
-  const maintenance = dailyMaintenance(objects, mods.maintenance);
+  const maintenance = dailyMaintenance(state.objects, mods.maintenance);
   const dailyFacility = CONFIG.economy.facilityFeePerDay;
   const dailyInternet = safe(findIsp(state.net.plan)?.dailyCost);
   const dailyWages = staffOf(state).reduce((sum, role) => sum + staffWage(state, role), 0);
@@ -386,7 +401,7 @@ export function computeSnapshot(state: GameState): Snapshot {
   const hasRacks = objects.some(isRack);
   const netProblem = networkProblem(net, hasRacks);
   const openIncidents = state.incidents.length;
-  const alertCount = openIncidents + hotRacks + (power.factor < 0.999 ? 1 : 0) + (netProblem ? 1 : 0) + (power.outage ? 1 : 0);
+  const alertCount = openIncidents + hotRacks + (power.factor < 0.999 ? 1 : 0) + (netProblem ? 1 : 0) + (power.outage ? 1 : 0) + (hazard && !hazard.mitigated ? 1 : 0);
 
   return {
     day: dayOf(state.minute),
@@ -418,6 +433,9 @@ export function computeSnapshot(state: GameState): Snapshot {
     infraHeatKw,
     opsTemp: opsRoomTemp(state.temps),
     staffEff,
+    hazard,
+    offlineIds,
+    ddosMbps,
     dailyNet: dailyIncome - dailyElectricity - maintenance - dailyFacility - dailyInternet - dailyWages,
     heatSources, coolSources,
   };
@@ -641,6 +659,12 @@ export function stepTick(prev: GameState): StepResult {
       open.push(inc);
     }
     state.incidents = open;
+  }
+
+  // 2c) Felaketler: uyarı, başlangıç, süren hasar ve bitiş. Kendi rastgele akışını kullanır.
+  for (const n of stepHazards(state, state.minute + tick)) {
+    notice(state, events, n.severity, n.text, n.objectId);
+    if (n.chronicle) pushChronicle(state, 'kriz', n.chronicle.title, n.chronicle.text);
   }
 
   // 3) Para: gelir ve işletme giderleri adım adım, deftere yazılarak işlenir.

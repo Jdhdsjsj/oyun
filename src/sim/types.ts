@@ -211,6 +211,36 @@ export interface CrewMember {
   bonusDay: number;
 }
 
+export type HazardKind = 'yangin' | 'su' | 'ddos' | 'hirsiz';
+
+/** Süren felaket. Hırsızlık anlık bir olaydır, burada tutulmaz. */
+export interface ActiveHazard {
+  kind: HazardKind;
+  /** Yangın ve su baskınında etkilenen oda; saldırıda null. */
+  roomId: string | null;
+  /** Yangının çıktığı nesne. */
+  objectId: number | null;
+  startMinute: number;
+  endMinute: number;
+  /** Önlem (söndürme sistemi, pompa, güvenlik duvarı) felaketi karşıladı mı? */
+  mitigated: boolean;
+  /** Saldırı trafiği (Mbps); diğer felaketlerde 0. */
+  mbps: number;
+}
+
+export interface HazardState {
+  /** Felaketlerin kendi rastgele akışı (oyunun ana akışından ayrıdır). */
+  seed: number;
+  /** Bir sonraki felaketin başlayacağı dakika ve türü. */
+  nextAt: number;
+  nextKind: HazardKind;
+  /** Yaklaşan felaket için uyarı verildi mi? */
+  warned: boolean;
+  active: ActiveHazard | null;
+  /** Bugüne kadar yaşanan felaket sayısı. */
+  count: number;
+}
+
 /** Araştırma durumu: tamamlanan konular ve (varsa) süren araştırma. */
 export interface ResearchState {
   done: string[];
@@ -327,6 +357,7 @@ export interface GameState {
   /** Bakım teknisyeninin önleyici bakım için atandığı raf. */
   techRackId: number | null;
   research: ResearchState;
+  hazards: HazardState;
 }
 
 export type GameEvent =

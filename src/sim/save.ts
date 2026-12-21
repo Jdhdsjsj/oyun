@@ -16,6 +16,7 @@ import { COMPANY_COLORS, COMPANY_LOGOS } from './company';
 import { CONFIG, CREW, objectDef, STAFF_ROLES, ROOMS, type StaffRole } from './config';
 import { newCrewMember } from './crew';
 import { researchDef } from './research';
+import { readHazardState } from './hazards';
 import { dayOf, emptyLedger, sanitizeState, scheduleOutage, remapTemps } from './engine';
 import { PART_KINDS } from './faults';
 import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
@@ -555,6 +556,7 @@ function readState(raw: unknown): GameState {
     crew: readCrew(raw.crew, staff),
     techRackId: null,
     research: readResearch(raw.research, minute),
+    hazards: readHazardState(raw.hazards, seed, minute, objects),
     unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));

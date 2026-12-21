@@ -180,8 +180,8 @@ test('masa: her çalışana bir masa gerekir; kullanılan masa kaldırılamaz', 
   assert.equal(runTicks(legacy, 20).state.staff.length, 1);
 });
 
-test('dört rol vardır; müşteri temsilcisi memnuniyeti, enerji mühendisi faturayı etkiler', () => {
-  assert.deepEqual(STAFF_ROLES.slice().sort(), ['enerji', 'musteri', 'satis', 'teknisyen']);
+test('beş rol vardır; müşteri temsilcisi memnuniyeti, enerji mühendisi faturayı etkiler', () => {
+  assert.deepEqual(STAFF_ROLES.slice().sort(), ['enerji', 'guvenlik', 'musteri', 'satis', 'teknisyen']);
   const { state } = facility(2);
   // Kapasitenin iki katını isteyen müşteri: hizmet yarım, memnuniyet düşer.
   const hard: GameState = { ...state, contracts: [contract(1, { cpu: 96, ram: 8, storage: 1, net: 10 }, 2000, 75)] };

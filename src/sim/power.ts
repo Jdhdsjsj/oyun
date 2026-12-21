@@ -86,7 +86,7 @@ export function powerSummary(objects: readonly PlacedObject[], load: number, pow
     const def = objectDef(obj.type);
     if (!def) continue;
     if (def.kind === 'cooler' && obj.enabled) coolingKw += safe(def.powerKw) * mods.coolerDraw;
-    else if (def.kind === 'switch') networkKw += safe(def.powerKw);
+    else if (def.kind === 'switch' || def.kind === 'firewall' || def.kind === 'camera') networkKw += safe(def.powerKw);
     else if (def.kind === 'ups') {
       upsCapacityKw += safe(def.backupKw);
       upsEnergyKwh += ((safe(def.backupKw) * safe(def.backupMinutes)) / 60) * mods.upsRuntime;

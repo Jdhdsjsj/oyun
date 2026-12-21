@@ -229,7 +229,9 @@ export const greedyBot: Bot = {
 };
 
 export function runBot(bot: Bot, days: number, seed = 42): BotResult {
+  // Denge ölçümü temel kurallarla yapılır; felaketlerin kendi testleri vardır (hazards.test.ts).
   let state = createNewGame(seed);
+  state = { ...state, settings: { ...state.settings, disasters: false } };
   const result: BotResult = {
     name: bot.name, state, days, bankruptDay: null, wonDay: null, cancelled: 0, completed: 0, failedServers: 0, incidents: 0,
     missions: { kusursuz: 0, kabul: 0, basarisiz: 0 },

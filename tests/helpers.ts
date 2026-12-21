@@ -15,9 +15,9 @@ export function add(state: GameState, rackId: number, template: string, count = 
   return must(installTemplate(state, rackId, template, count));
 }
 
-/** Şebeke kesintisini testin süresinin dışına iter. */
+/** Rastgele olayları testin dışında tutar: şebeke kesintisini testin süresinin dışına iter, felaketleri kapatır. */
 export function calm(state: GameState): GameState {
-  return { ...state, power: { ...state.power, nextOutage: 10_000_000 } };
+  return { ...state, power: { ...state.power, nextOutage: 10_000_000 }, settings: { ...state.settings, disasters: false } };
 }
 
 /** Parasız bir ağ kurar: köşeye bir anahtar koyar ve 1 Gbps tarife seçer; kesintileri de kapatır. */

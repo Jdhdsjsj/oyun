@@ -4,7 +4,7 @@
  * simülasyon kodu buradaki sayıları okur, kendi içinde sabit taşımaz.
  */
 
-export type ObjectKind = 'rack' | 'cooler' | 'pdu' | 'decor' | 'switch' | 'ups' | 'generator' | 'desk';
+export type ObjectKind = 'rack' | 'cooler' | 'pdu' | 'decor' | 'switch' | 'ups' | 'generator' | 'desk' | 'suppression' | 'camera' | 'pump' | 'firewall';
 
 export interface ObjectDef {
   kind: ObjectKind;
@@ -32,6 +32,8 @@ export interface ObjectDef {
   /** Jeneratör: devreye girme gecikmesi (dakika) ve çalışırken saatlik yakıt gideri. */
   startDelayMinutes?: number;
   fuelPerHour?: number;
+  /** Güvenlik duvarı: süzebildiği saldırı trafiği (Mbps). */
+  scrubMbps?: number;
 }
 
 export const OBJECTS = {
@@ -82,6 +84,22 @@ export const OBJECTS = {
   desk: {
     kind: 'desk', name: 'Çalışma Masası', desc: 'Operasyon odasına konur. Her çalışana bir masa gerekir.',
     price: 450, w: 1, d: 1, height: 1.2, maintenance: 5,
+  },
+  fire_sup: {
+    kind: 'suppression', name: 'Yangın Söndürme Sistemi', desc: 'Bulunduğu odada çıkan yangını ilk dakikada söndürür. Her odaya ayrı kurulur.',
+    price: 3200, w: 1, d: 1, height: 1.7, maintenance: 18,
+  },
+  camera: {
+    kind: 'camera', name: 'Güvenlik Kamerası', desc: 'Bulunduğu odayı izler: hırsızlık kaydedilir ve sigorta öder; güvenlik görevlisi de varsa hırsızlık önlenir.',
+    price: 600, w: 1, d: 1, height: 2.3, maintenance: 6, powerKw: 0.02,
+  },
+  pump: {
+    kind: 'pump', name: 'Su Sensörü ve Tahliye Pompası', desc: 'Bulunduğu odadaki su baskınını hemen boşaltır; cihazlar ıslanmaz.',
+    price: 1400, w: 1, d: 1, height: 0.7, maintenance: 10,
+  },
+  firewall: {
+    kind: 'firewall', name: 'Güvenlik Duvarı', desc: 'DDoS saldırılarını süzer: 2 Gbps saldırı trafiğini emer. Sunucu odasına kurulur.',
+    price: 2600, w: 1, d: 1, height: 1.0, maintenance: 22, powerKw: 0.2, scrubMbps: 2000,
   },
 } as const satisfies Record<string, ObjectDef>;
 
@@ -277,19 +295,19 @@ export interface RoomDef {
 
 export const ROOMS: readonly RoomDef[] = [
   {
-    id: 'sunucu', name: 'Sunucu odası', x0: 0, x1: 9, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor'],
+    id: 'sunucu', name: 'Sunucu odası', x0: 0, x1: 9, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
     hint: 'Raflar, soğutucular ve ağ anahtarları buraya kurulur.', color: 0x3fe0d0,
   },
   {
-    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor'],
+    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
     hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur. Cihazlar ısı üretir; gerekirse soğutucu koy.', color: 0xffb547,
   },
   {
-    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'cooler', 'decor'],
+    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
     hint: 'Çalışanların masaları buraya konur; her çalışana bir masa gerekir.', color: 0x5aaaff,
   },
   {
-    id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 14, x1: 23, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor'],
+    id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 14, x1: 23, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
     hint: 'Satın alınınca açılan ikinci salon. Kendi soğutmasını ister; güç ve ağ ortaktır.', color: 0x5be38c, price: 18000,
   },
 ];
@@ -343,6 +361,10 @@ export const STAFF = {
     name: 'Enerji Mühendisi', wage: 210, hireFee: 400,
     desc: 'Tüketimi dengeler: şebeke elektrik faturası %12 düşer.',
   },
+  guvenlik: {
+    name: 'Güvenlik Görevlisi', wage: 170, hireFee: 300,
+    desc: 'Tesisi korur: kameralı odada hırsızlığı önler, kamerasız odada yarı yarıya önler; yangına ilk müdahaleyi yapar ve yangın yarı sürede söner.',
+  },
 } as const;
 
 /** Çalışanların etkileri (çarpanlar). */
@@ -385,6 +407,70 @@ export const CREW = {
   quitBelow: 8,
   quitAfterHours: 12,
 } as const;
+/**
+ * Felaketler: yangın, su baskını, DDoS saldırısı ve hırsızlık. Kendi rastgele akışını kullanır (oyunun ana akışından sayı tüketmez).
+ * Her felaketin bir önlemi vardır: söndürme sistemi, tahliye pompası, güvenlik duvarı, kamera ve güvenlik görevlisi.
+ */
+export const HAZARDS = {
+  /** İlk felaketten önceki sakin süre ve felaketler arası süre (gün). */
+  firstAfterDays: 9,
+  firstSpreadDays: 4,
+  minGapDays: 6,
+  maxGapDays: 11,
+  /** Felaket türlerinin görülme ağırlıkları. */
+  weights: { yangin: 3, su: 2, ddos: 3, hirsiz: 3 },
+  /** Tesiste hiç sunucu yoksa felaket bu kadar gün ertelenir. */
+  postponeDays: 2,
+  fire: {
+    /** Müdahale gelene kadar geçen süre (dakika); güvenlik görevlisi iş başındaysa kısalır. */
+    minutes: 90,
+    guardMinutes: 50,
+    /** Yanan raftaki ve yakınındaki raflardaki sunucuların adım başına sağlık kaybı. */
+    originDamagePerTick: 25,
+    nearDamagePerTick: 6,
+    nearRadius: 2,
+    /** Yangının odaya yaydığı ısı (kW). */
+    heatKw: 20,
+    /** Söndürme sistemi devreye girdiğinde: duman hasarı (puan) ve dolum ücreti. */
+    smokeDamage: 10,
+    refillFee: 350,
+    /** Yanan altyapı cihazının onarım bedeli: fiyatın bu oranı. */
+    repairRatio: 0.4,
+  },
+  flood: {
+    minutes: 120,
+    /** Rafın en altındaki sunucunun adım başına sağlık kaybı. */
+    bottomDamagePerTick: 5,
+    pumpFee: 150,
+    /** Su alan her cihaz ve raf için temizlik bedeli. */
+    cleanupFee: 200,
+    warningMinutes: 120,
+  },
+  ddos: {
+    minMinutes: 120,
+    maxMinutes: 300,
+    /** Saldırı trafiği = internet hattının hızı × bu aralık. */
+    minScale: 0.9,
+    maxScale: 1.6,
+    minMbps: 300,
+    warningMinutes: 60,
+    /** Hattın saldırı altında bile kullanılabilen en küçük payı. */
+    floor: 0.05,
+  },
+  theft: {
+    /** Hırsızlık gece bu saatler arasında olur. */
+    hourFrom: 1,
+    hourTo: 4,
+    /** Kamera kaydı varsa sigortanın ödediği oran. */
+    insuranceRatio: 0.7,
+    /** Kamerasız odada görevlinin hırsızı yakalama olasılığı. */
+    guardAloneChance: 0.5,
+  },
+} as const;
+
+/** Su baskınında devre dışı kalan, yere kurulu elektrik cihazları. */
+export const FLOOD_SENSITIVE: readonly ObjectKind[] = ['pdu', 'ups', 'generator', 'switch', 'firewall'];
+
 export type PayLevel = keyof typeof CREW.pay;
 export type ShiftId = keyof typeof CREW.shift;
 export const PAY_LEVELS = Object.keys(CREW.pay) as PayLevel[];
