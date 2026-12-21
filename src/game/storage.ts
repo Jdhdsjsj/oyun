@@ -6,15 +6,30 @@ import { parseSave, serializeSave } from '../sim/save';
 import { dayOf } from '../sim/engine';
 import type { GameState } from '../sim/types';
 
-export type Slot = 'manual' | 'auto';
+/** Elle kayıt yuvaları. İlki, tek yuvalı eski sürümlerin kaydıyla aynı anahtarı kullanır. */
+export const MANUAL_SLOTS = ['manual', 'manualb', 'manualc'] as const;
+export type ManualSlot = (typeof MANUAL_SLOTS)[number];
+export type Slot = ManualSlot | 'auto';
+export const ALL_SLOTS: readonly Slot[] = [...MANUAL_SLOTS, 'auto'];
 
+// Anahtarlar yalnızca küçük harf ve nokta içerir: masaüstü sürümü başka biçimdeki anahtarları dosyaya yazmaz.
 const KEYS: Record<Slot, string> = {
   manual: 'servercore.save.manual',
+  manualb: 'servercore.save.manualb',
+  manualc: 'servercore.save.manualc',
   auto: 'servercore.save.auto',
 };
 const PREFS_KEY = 'servercore.prefs';
 
-export const SLOT_LABEL: Record<Slot, string> = { manual: 'Elle kayıt', auto: 'Otomatik kayıt' };
+export const SLOT_LABEL: Record<Slot, string> = { manual: 'Kayıt 1', manualb: 'Kayıt 2', manualc: 'Kayıt 3', auto: 'Otomatik kayıt' };
+
+export function slotKey(slot: Slot): string {
+  return KEYS[slot];
+}
+
+export function isManualSlot(slot: Slot): slot is ManualSlot {
+  return (MANUAL_SLOTS as readonly string[]).includes(slot);
+}
 
 export type SlotRead =
   | { status: 'empty' }
@@ -100,6 +115,17 @@ export function deleteSlot(slot: Slot): void {
   } catch {
     /* silinemezse yapacak bir şey yok */
   }
+}
+
+/**
+ * "Kaydet" düğmesinin yazacağı yuva: oyunun kendi kaydı varsa o yuva, yoksa ilk boş yuva.
+ * Bütün yuvalar başka oyunlarla (ya da bozuk kayıtlarla) doluysa null döner: hangisinin üzerine yazılacağını oyuncu seçer.
+ */
+export function chooseSaveSlot(slots: readonly { slot: Slot; read: SlotRead }[], runId: number): ManualSlot | null {
+  const manual = MANUAL_SLOTS.map((slot) => ({ slot, read: slots.find((s) => s.slot === slot)?.read ?? ({ status: 'empty' } as SlotRead) }));
+  const own = manual.find((s) => s.read.status === 'ok' && s.read.state.runId === runId);
+  if (own) return own.slot;
+  return manual.find((s) => s.read.status === 'empty')?.slot ?? null;
 }
 
 export function summarize(slot: Slot, read: SlotRead): SlotSummary | null {

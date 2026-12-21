@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { clock, money } from '../sim/format';
 import { dayOf, minuteOfDay } from '../sim/engine';
 import type { GameState } from '../sim/types';
-import { SLOT_LABEL, THEMES, type Slot, type SlotRead, type ThemeId, storageLocation } from '../game/storage';
+import { isManualSlot, SLOT_LABEL, THEMES, type Slot, type SlotRead, type ThemeId, storageLocation } from '../game/storage';
 import type { Quality } from '../three/SceneView';
 import { Key, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
 import { IconHelp, IconLoad, IconPlus, IconSave, IconTrash, IconWarn } from './icons';
@@ -22,7 +22,8 @@ function when(ms: number): string {
   }
 }
 
-export function SlotList({ slots, onLoad, onDelete }: { slots: SlotInfo[]; onLoad: (slot: Slot) => void; onDelete: (slot: Slot) => void }): ReactElement {
+/** Kayıt yuvaları. `onSaveTo` verilirse her elle kayıt yuvasında "Buraya kaydet" düğmesi görünür. */
+export function SlotList({ slots, onLoad, onDelete, onSaveTo, canSave = true }: { slots: SlotInfo[]; onLoad: (slot: Slot) => void; onDelete: (slot: Slot) => void; onSaveTo?: (slot: Slot) => void; canSave?: boolean }): ReactElement {
   return (
     <ul className="slots">
       {slots.map(({ slot, read }) => (
@@ -32,7 +33,7 @@ export function SlotList({ slots, onLoad, onDelete }: { slots: SlotInfo[]; onLoa
             {read.status === 'empty' && <span className="slot-sub">Boş</span>}
             {read.status === 'ok' && (
               <span className="slot-sub">
-                Gün {dayOf(read.state.minute)} · {clock(minuteOfDay(read.state.minute))} · {money(read.state.money)}
+                {read.state.company.name} · Gün {dayOf(read.state.minute)} · {clock(minuteOfDay(read.state.minute))} · {money(read.state.money)}
                 {read.savedAt ? ` · ${when(read.savedAt)}` : ''}
               </span>
             )}
@@ -41,8 +42,14 @@ export function SlotList({ slots, onLoad, onDelete }: { slots: SlotInfo[]; onLoa
             )}
           </div>
           <div className="slot-actions">
+            {onSaveTo && isManualSlot(slot) && (
+              <button type="button" className="btn btn-xs" onClick={() => onSaveTo(slot)} disabled={!canSave} data-save-slot={slot}><IconSave /> Buraya kaydet</button>
+            )}
             {read.status === 'ok' && (
               <button type="button" className="btn btn-xs" onClick={() => onLoad(slot)} data-load={slot}><IconLoad /> Yükle</button>
+            )}
+            {read.status === 'ok' && isManualSlot(slot) && (
+              <button type="button" className="btn btn-xs btn-danger-ghost" onClick={() => onDelete(slot)} data-delete-slot={slot} aria-label={`${SLOT_LABEL[slot]} kaydını sil`}><IconTrash /> Sil</button>
             )}
             {read.status === 'corrupt' && (
               <button type="button" className="btn btn-xs btn-danger-ghost" onClick={() => onDelete(slot)}><IconTrash /> Bozuk kaydı sil</button>
@@ -59,6 +66,8 @@ interface Props {
   quality: Quality;
   canSave: boolean;
   onSave: () => void;
+  /** Belirli bir yuvaya kaydet. */
+  onSaveTo: (slot: Slot) => void;
   onLoad: (slot: Slot) => void;
   onDelete: (slot: Slot) => void;
   onNewGame: () => void;
@@ -98,7 +107,7 @@ function FrameRate({ getFrameMs }: { getFrameMs: () => number | null }): ReactEl
   );
 }
 
-export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
+export function MenuModal({ slots, quality, canSave, onSave, onSaveTo, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -113,7 +122,8 @@ export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, o
 
       <section aria-label="Kayıtlar">
         <h3>Kayıtlar</h3>
-        <SlotList slots={slots} onLoad={onLoad} onDelete={onDelete} />
+        <SlotList slots={slots} onLoad={onLoad} onDelete={onDelete} onSaveTo={onSaveTo} canSave={canSave} />
+        <p className="note">"Kaydet" düğmesi bu oyunun kendi yuvasına, o yoksa ilk boş yuvaya yazar. Başka bir yuvaya yazmak için o yuvadaki "Buraya kaydet"i kullan.</p>
       </section>
 
       <section aria-label="Yönetim">
@@ -170,6 +180,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, o
           <div><dt><Key>G</Key> <Key>H</Key></dt><dd>Izgara / ısı haritası</dd></div>
           <div><dt><Key>C</Key> <Key>F</Key> <Key>M</Key></dt><dd>Sözleşmeler / finans / menü</dd></div>
           <div><dt><Key>T</Key> <Key>N</Key> <Key>A</Key> <Key>P</Key></dt><dd>Tesis ve ekip / ağ / araştırma / müşteri mesajları</dd></div>
+          <div><dt><Key>B</Key></dt><dd>Hedefler ve başarımlar</dd></div>
           <div><dt><Key>←↑↓→</Key> <Key>Enter</Key></dt><dd>3D görünüm odaktayken kare seç, yerleştir</dd></div>
           <div><dt><Key>W A S D</Key> <Key>Q E</Key> <Key>+ −</Key></dt><dd>Kamerayı kaydır, döndür, yakınlaştır</dd></div>
         </dl>

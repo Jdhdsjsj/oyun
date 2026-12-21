@@ -1,6 +1,7 @@
 /** Ekip ayrıntıları, güvenlik özeti, araştırma ağacı, müşteri mesajları ve felaket bandı. */
 import type { ReactElement } from 'react';
-import { CREW, CUSTOMER_RULES, HAZARDS, OBJECTS, PAY_LEVELS, ROOMS, SHIFT_IDS, STAFF, STAFF_ROLES, type StaffRole } from '../sim/config';
+import { CREW, CUSTOMER_RULES, DIFFICULTIES, HAZARDS, OBJECTS, PAY_LEVELS, ROOMS, SHIFT_IDS, STAFF, STAFF_ROLES, type StaffRole } from '../sim/config';
+import { ACHIEVEMENTS, CAREER_STAGES } from '../sim/progress';
 import { crewMember, moraleLabel, onShift, staffWage } from '../sim/crew';
 import { contactOf, openComplaints, reputationTier } from '../sim/customers';
 import { dayOf, lockedRooms, type Snapshot } from '../sim/engine';
@@ -342,3 +343,54 @@ export function InboxModal({ state, actions, onClose }: { state: GameState; acti
   );
 }
 
+
+// ------------------------------------------------------------------ hedefler ve başarımlar
+
+export function ProgressModal({ state, snap, onClose }: { state: GameState; snap: Snapshot; onClose: () => void }): ReactElement {
+  const total = CAREER_STAGES.length;
+  return (
+    <Modal title="Hedefler ve başarımlar" onClose={onClose} size="lg">
+      <p className="note">
+        {state.mode === 'serbest' ? 'Serbest mod' : `Kariyer modu, zorluk: ${DIFFICULTIES[state.difficulty].label}`}. Hedefler sırayla açılır; her birinde hem kapasite hem memnuniyet koşulu tutmalıdır.
+      </p>
+      <h3 className="sub">Kariyer hedefleri <span className="count">{Math.min(state.stage, total)}/{total}</span></h3>
+      <ol className="stages">
+        {CAREER_STAGES.map((stage, i) => {
+          const status = i < state.stage ? 'done' : i === state.stage ? 'now' : 'next';
+          return (
+            <li key={stage.title} className={`stage is-${status}`} data-stage={i} data-stage-status={status}>
+              <span className="stage-mark" aria-hidden="true">{status === 'done' ? <IconCheck /> : i + 1}</span>
+              <div className="stage-body">
+                <strong>{stage.title}</strong>
+                <span className="plan-meta">{stage.cpu} çekirdek kapasite · %{stage.reputation} memnuniyet{status === 'done' ? ' · tamamlandı' : ''}</span>
+                {status === 'now' && (
+                  <div className="stage-meters">
+                    <Meter value={Math.min(1, snap.nominal.cpu / stage.cpu)} tone={snap.nominal.cpu >= stage.cpu ? 'good' : 'accent'} label="Kapasite" text={`${num(snap.nominal.cpu)} / ${stage.cpu} çekirdek`} />
+                    <Meter value={state.reputation / 100} mark={stage.reputation / 100} tone={state.reputation >= stage.reputation ? 'good' : 'accent'} label="Memnuniyet" text={`%${Math.round(state.reputation)}, hedef %${stage.reputation}`} />
+                    <span className="plan-meta">Şu an: {num(snap.nominal.cpu)} çekirdek, %{Math.round(state.reputation)} memnuniyet.</span>
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <h3 className="sub">Başarımlar <span className="count">{state.achievements.length}/{ACHIEVEMENTS.length}</span></h3>
+      <ul className="badges">
+        {ACHIEVEMENTS.map((a) => {
+          const got = state.achievements.find((x) => x.id === a.id);
+          return (
+            <li key={a.id} className={`badge${got ? ' is-got' : ''}`} data-achievement={a.id} data-got={got ? '1' : '0'}>
+              <IconStar />
+              <div>
+                <strong>{a.title}</strong>
+                <span>{a.desc}</span>
+                <span className="plan-meta">{got ? `Kazanıldı: Gün ${got.day}` : 'Henüz kazanılmadı'}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Modal>
+  );
+}

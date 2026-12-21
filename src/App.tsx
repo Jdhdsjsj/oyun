@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { CONFIG, OBJECTS, roomsFor, type ObjectTypeId } from './sim/config';
+import { CONFIG, DIFFICULTIES, DIFFICULTY_IDS, OBJECTS, roomsFor, type Difficulty, type ObjectTypeId } from './sim/config';
 import {
   acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, giveStaffBonus, hireStaff, markInboxRead, respondComplaint, setRackUplink, setStaffPay, setStaffShift, startResearch, unlockRoom, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
   keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
@@ -11,7 +11,8 @@ import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
-import { HazardBanner, InboxModal, ResearchModal } from './ui/Extras';
+import { HazardBanner, InboxModal, ProgressModal, ResearchModal } from './ui/Extras';
+import { CAREER_STAGES } from './sim/progress';
 import { createNewGame, dayOf, objectLabel } from './sim/engine';
 import { kw, money, percent, signedMoney, temp } from './sim/format';
 import { canAfford } from './sim/num';
@@ -19,7 +20,7 @@ import { parseSave, serializeSave } from './sim/save';
 import { HEAT_STOPS, TEMP_BAND_LABEL } from './sim/thermal';
 import type { ActionResult, DayReport, GameState, PlacedObject, Rot, Severity } from './sim/types';
 import { GameStore, type Speed } from './game/store';
-import { deleteSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot, type ThemeId } from './game/storage';
+import { ALL_SLOTS, chooseSaveSlot, deleteSlot, isManualSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot, type ThemeId } from './game/storage';
 import type { Quality, SceneView } from './three/SceneView';
 import { BottomBar } from './ui/BottomBar';
 import { BuildPanel, objectFacts } from './ui/BuildPanel';
@@ -38,7 +39,8 @@ type Dialog =
   | { kind: 'start' }
   | { kind: 'remove'; id: number }
   | { kind: 'newGame' }
-  | { kind: 'overwrite' }
+  | { kind: 'overwrite'; slot: Slot }
+  | { kind: 'deleteSave'; slot: Slot }
   | { kind: 'won' }
   | { kind: 'bankrupt' }
   | null;
@@ -57,7 +59,7 @@ function randomSeed(): number {
 }
 
 function readSlots(): SlotInfo[] {
-  return (['manual', 'auto'] as Slot[]).map((slot) => ({ slot, read: readSlot(slot) }));
+  return ALL_SLOTS.map((slot) => ({ slot, read: readSlot(slot) }));
 }
 
 interface Boot {
@@ -104,6 +106,7 @@ export function App(): ReactElement {
   const [sound, setSound] = useState(false);
   const [newName, setNewName] = useState('Servercore Veri Merkezi');
   const [newMode, setNewMode] = useState<GameMode>('kariyer');
+  const [newDifficulty, setNewDifficulty] = useState<Difficulty>('normal');
   const ambience = useRef<Ambience | null>(null);
 
   const sceneRef = useRef<SceneView | null>(null);
@@ -155,6 +158,10 @@ export function App(): ReactElement {
     for (const e of events) {
       if (e.kind === 'notice') pushToast(e.severity, e.text);
       else if (e.kind === 'won') setDialog({ kind: 'won' });
+      else if (e.kind === 'stage') {
+        const next = CAREER_STAGES[e.index + 1];
+        if (!e.final) pushToast('success', `Hedef tamamlandı: ${e.title}.${next ? ` Sıradaki hedef: ${next.title} (${next.cpu} çekirdek, %${next.reputation} memnuniyet).` : ''}`);
+      } else if (e.kind === 'achievement') pushToast('success', `Başarım kazanıldı: ${e.title}.`);
       else if (e.kind === 'bankrupt') setDialog({ kind: 'bankrupt' });
       else if (e.kind === 'dayEnd') {
         setDayCard(e.report);
@@ -333,7 +340,7 @@ export function App(): ReactElement {
   }, []);
 
   const startNewGame = useCallback(() => {
-    store.replace(createNewGame(randomSeed(), { mode: newMode, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
+    store.replace(createNewGame(randomSeed(), { mode: newMode, difficulty: newDifficulty, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
     sceneRef.current?.setWalkMode(false);
     setWalking(false);
     setPlacement(null);
@@ -344,22 +351,30 @@ export function App(): ReactElement {
     setDialog(null);
     setTutorialHidden(false);
     sceneRef.current?.resetCamera();
-  }, [store, newMode, newName]);
+  }, [store, newMode, newDifficulty, newName]);
 
-  const doSave = useCallback(() => {
-    const saved = writeSlot('manual', store.state);
+  const doSave = useCallback((slot: Slot) => {
+    const saved = writeSlot(slot, store.state);
     setSlots(readSlots());
-    if (saved.ok) pushToast('success', `Oyun kaydedildi: Gün ${dayOf(store.state.minute)}, ${money(store.state.money)}.`);
+    if (saved.ok) pushToast('success', `${SLOT_LABEL[slot]} yuvasına kaydedildi: Gün ${dayOf(store.state.minute)}, ${money(store.state.money)}.`);
     else pushToast('danger', saved.error);
     setDialog(null);
   }, [store, pushToast]);
 
-  const requestSave = useCallback(() => {
-    const manual = readSlot('manual');
+  /** Yuva verilmezse oyunun kendi yuvasına, o yoksa ilk boş yuvaya kaydeder. */
+  const requestSave = useCallback((slot?: Slot) => {
+    const all = readSlots();
+    const target = slot ?? chooseSaveSlot(all, store.state.runId);
+    if (target === null) {
+      setSlots(all);
+      pushToast('warn', 'Bütün kayıt yuvaları başka oyunlarla dolu. Menüdeki listeden üzerine yazılacak yuvayı seç.');
+      return;
+    }
+    const read = all.find((s) => s.slot === target)?.read;
     // Yuvada başka bir oyunun kaydı varsa üzerine yazmadan önce sor.
-    if (manual.status === 'ok' && manual.state.runId !== store.state.runId) setDialog({ kind: 'overwrite' });
-    else doSave();
-  }, [store, doSave]);
+    if (read?.status === 'ok' && read.state.runId !== store.state.runId) setDialog({ kind: 'overwrite', slot: target });
+    else doSave(target);
+  }, [store, doSave, pushToast]);
 
   const loadSlot = useCallback((slot: Slot) => {
     const read = readSlot(slot);
@@ -378,11 +393,18 @@ export function App(): ReactElement {
     pushToast('success', `${SLOT_LABEL[slot]} yüklendi: Gün ${dayOf(read.state.minute)}, ${money(read.state.money)}. Zaman duraklatıldı.`);
   }, [store, pushToast]);
 
-  const removeSlot = useCallback((slot: Slot) => {
+  const doRemoveSlot = useCallback((slot: Slot) => {
     deleteSlot(slot);
     setSlots(readSlots());
+    setDialog((d: Dialog) => (d?.kind === 'deleteSave' ? null : d));
     pushToast('info', `${SLOT_LABEL[slot]} silindi.`);
   }, [pushToast]);
+
+  /** Sağlam bir kayıt silinmeden önce sorulur; bozuk kayıt doğrudan silinir. */
+  const removeSlot = useCallback((slot: Slot) => {
+    if (readSlot(slot).status === 'ok') setDialog({ kind: 'deleteSave', slot });
+    else doRemoveSlot(slot);
+  }, [doRemoveSlot]);
 
   // ------------------------------------------------------------ klavye
 
@@ -420,6 +442,7 @@ export function App(): ReactElement {
         case 't': actions.open('facility'); break;
         case 'a': actions.open('research'); break;
         case 'p': actions.open('inbox'); break;
+        case 'b': actions.open('progress'); break;
         case 'Delete':
         case 'Backspace':
           if (selectedRef.current !== null) actions.requestRemove(selectedRef.current); else return;
@@ -440,7 +463,9 @@ export function App(): ReactElement {
   const steps = tutorialSteps(state, speed, selectedRackId, actions);
   const removing = dialog?.kind === 'remove' ? state.objects.find((o) => o.id === dialog.id) : undefined;
   const placingDef = placement ? OBJECTS[placement.type] : null;
-  const manualSlot = slots.find((s) => s.slot === 'manual')?.read;
+  // Bu oyunun elle kaydı (varsa) ve üzerine yazılması / silinmesi istenen yuva.
+  const ownSave = slots.find((s) => isManualSlot(s.slot) && s.read.status === 'ok' && s.read.state.runId === state.runId);
+  const askedSlot = dialog?.kind === 'overwrite' || dialog?.kind === 'deleteSave' ? slots.find((s) => s.slot === dialog.slot) : undefined;
 
   const hoverText = (obj: PlacedObject): string => {
     const def = OBJECTS[obj.type];
@@ -542,7 +567,7 @@ export function App(): ReactElement {
       {modal === 'menu' && (
         <MenuModal
           slots={slots} quality={quality} canSave={!state.flags.bankrupt}
-          onSave={requestSave} onLoad={loadSlot} onDelete={removeSlot}
+          onSave={() => requestSave()} onSaveTo={requestSave} onLoad={loadSlot} onDelete={removeSlot}
           onNewGame={() => setDialog({ kind: 'newGame' })}
           onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
           onQuality={setQuality} onClose={() => setModal(null)}
@@ -561,6 +586,7 @@ export function App(): ReactElement {
       {modal === 'facility' && <FacilityModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'research' && <ResearchModal state={state} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'inbox' && <InboxModal state={state} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'progress' && <ProgressModal state={state} snap={snap} onClose={() => setModal(null)} />}
 
       {dialog?.kind === 'start' && (
         <Modal
@@ -600,11 +626,17 @@ export function App(): ReactElement {
             <button type="button" role="radio" aria-checked={newMode === 'serbest'} className={`seg${newMode === 'serbest' ? ' is-on' : ''}`} data-mode="serbest" onClick={() => setNewMode('serbest')}>Serbest</button>
           </div>
           <p className="note">{newMode === 'kariyer' ? 'Kariyer: sınırlı bütçe, iflas ve hedef var.' : 'Serbest: para sınırsız, iflas yok. Sistemleri rahatça denemek için.'}</p>
+          <div className="hint-levels" role="radiogroup" aria-label="Zorluk">
+            {DIFFICULTY_IDS.map((id) => (
+              <button key={id} type="button" role="radio" aria-checked={newDifficulty === id} className={`seg${newDifficulty === id ? ' is-on' : ''}`} data-difficulty={id} onClick={() => setNewDifficulty(id)}>{DIFFICULTIES[id].label}</button>
+            ))}
+          </div>
+          <p className="note">Zorluk: {newMode === 'serbest' ? `${DIFFICULTIES[newDifficulty].hint.replace(/^[^.]*\.\s*/, '')} Serbest modda para zaten sınırsız.` : DIFFICULTIES[newDifficulty].hint}</p>
           <ul className="plain">
             <li>
-              {manualSlot?.status === 'ok'
-                ? `Elle kaydın (Gün ${dayOf(manualSlot.state.minute)}) yerinde kalır; sen yeniden "Kaydet" demedikçe değişmez.`
-                : 'Elle kaydın yok. Bu tesisi saklamak istiyorsan önce Vazgeç deyip "Kaydet"e bas.'}
+              {ownSave?.read.status === 'ok'
+                ? `Bu tesisin kaydı (${SLOT_LABEL[ownSave.slot]}, Gün ${dayOf(ownSave.read.state.minute)}) yerinde kalır; yeni oyun boş bir yuvaya kaydedilir.`
+                : 'Bu tesisin elle kaydı yok. Saklamak istiyorsan önce Vazgeç deyip "Kaydet"e bas.'}
             </li>
             <li>Otomatik kayıt, yeni oyunun ilk günü bittiğinde yeni oyunla değişir.</li>
           </ul>
@@ -612,11 +644,21 @@ export function App(): ReactElement {
       )}
 
       {dialog?.kind === 'overwrite' && (
-        <Confirm title="Kaydın üzerine yazılsın mı?" confirmLabel="Üzerine yaz" tone="danger" onCancel={() => setDialog(null)} onConfirm={doSave}>
+        <Confirm title="Kaydın üzerine yazılsın mı?" confirmLabel="Üzerine yaz" tone="danger" onCancel={() => setDialog(null)} onConfirm={() => doSave(dialog.slot)}>
           <p>
-            Kayıt yuvasında başka bir oyun var
-            {manualSlot?.status === 'ok' ? ` (Gün ${dayOf(manualSlot.state.minute)}, ${money(manualSlot.state.money)})` : ''}.
+            {SLOT_LABEL[dialog.slot]} yuvasında başka bir oyun var
+            {askedSlot?.read.status === 'ok' ? ` (${askedSlot.read.state.company.name}, Gün ${dayOf(askedSlot.read.state.minute)}, ${money(askedSlot.read.state.money)})` : ''}.
             Üzerine yazarsan o oyun geri getirilemez.
+          </p>
+        </Confirm>
+      )}
+
+      {dialog?.kind === 'deleteSave' && (
+        <Confirm title="Kayıt silinsin mi?" confirmLabel="Kaydı sil" tone="danger" onCancel={() => setDialog(null)} onConfirm={() => doRemoveSlot(dialog.slot)}>
+          <p>
+            {SLOT_LABEL[dialog.slot]}
+            {askedSlot?.read.status === 'ok' ? ` (${askedSlot.read.state.company.name}, Gün ${dayOf(askedSlot.read.state.minute)}, ${money(askedSlot.read.state.money)})` : ''} silinecek.
+            Silinen kayıt geri getirilemez.
           </p>
         </Confirm>
       )}

@@ -6,6 +6,7 @@ import { objectLabel, type Snapshot } from '../sim/engine';
 import { kw, money, num, percent, temp } from '../sim/format';
 import { powerCapacityKw } from '../sim/power';
 import { TEMP_BAND_LABEL, type TempBand } from '../sim/thermal';
+import { ACHIEVEMENTS, CAREER_STAGES, currentStage } from '../sim/progress';
 import type { GameState, PlacedObject, ServerUnit } from '../sim/types';
 import { objectFacts } from './BuildPanel';
 import { Meter, Row, type Tone } from './common';
@@ -189,7 +190,9 @@ function PduDetail({ state, snap, obj }: { state: GameState; snap: Snapshot; obj
 
 function Summary({ state, snap, actions }: { state: GameState; snap: Snapshot; actions: UiActions }): ReactElement {
   const empty = state.objects.length === 0;
-  const cpuGoal = Math.min(1, snap.nominal.cpu / CONFIG.goals.cpu);
+  const stage = currentStage(state);
+  const goal = stage ?? CAREER_STAGES.at(-1)!;
+  const cpuGoal = Math.min(1, snap.nominal.cpu / goal.cpu);
   return (
     <>
       {empty ? (
@@ -230,19 +233,22 @@ function Summary({ state, snap, actions }: { state: GameState; snap: Snapshot; a
         <Row label="Aktif sözleşme">{state.contracts.length}</Row>
       </dl>
 
-      <h3 className="sub">Hedef</h3>
+      <h3 className="sub" data-goal-stage={state.stage}>{stage ? `Hedef ${state.stage + 1}/${CAREER_STAGES.length}: ${stage.title}` : 'Hedefler tamamlandı'}</h3>
       <div className="cap-list">
         <div className="cap">
-          <div className="cap-head"><span>Kapasite</span><span className="cap-num">{num(snap.nominal.cpu)} / {CONFIG.goals.cpu} çekirdek</span></div>
-          <Meter value={cpuGoal} tone={cpuGoal >= 1 ? 'good' : 'accent'} label="Kapasite hedefi" text={`${num(snap.nominal.cpu)} / ${CONFIG.goals.cpu} çekirdek`} />
+          <div className="cap-head"><span>Kapasite</span><span className="cap-num">{num(snap.nominal.cpu)} / {goal.cpu} çekirdek</span></div>
+          <Meter value={cpuGoal} tone={cpuGoal >= 1 ? 'good' : 'accent'} label="Kapasite hedefi" text={`${num(snap.nominal.cpu)} / ${goal.cpu} çekirdek`} />
         </div>
         <div className="cap">
-          <div className="cap-head"><span>Memnuniyet</span><span className="cap-num">{percent(state.reputation / 100)} / %{CONFIG.goals.reputation}</span></div>
+          <div className="cap-head"><span>Memnuniyet</span><span className="cap-num">{percent(state.reputation / 100)} / %{goal.reputation}</span></div>
           <Meter
-            value={state.reputation / 100} mark={CONFIG.goals.reputation / 100} tone={state.reputation >= CONFIG.goals.reputation ? 'good' : 'accent'}
-            label="Memnuniyet hedefi" text={`${percent(state.reputation / 100)}, hedef %${CONFIG.goals.reputation}`}
+            value={state.reputation / 100} mark={goal.reputation / 100} tone={state.reputation >= goal.reputation ? 'good' : 'accent'}
+            label="Memnuniyet hedefi" text={`${percent(state.reputation / 100)}, hedef %${goal.reputation}`}
           />
         </div>
+        <button type="button" className="btn btn-xs" data-open="progress" onClick={() => actions.open('progress')}>
+          Hedefler ve başarımlar ({state.achievements.length}/{ACHIEVEMENTS.length})
+        </button>
       </div>
       {state.contracts.length === 0 && !empty && (
         <button type="button" className="btn btn-primary btn-block" onClick={() => actions.open('contracts')}>Sözleşme tekliflerine bak</button>

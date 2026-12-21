@@ -10,7 +10,7 @@ export interface Placement {
   moveId?: number;
 }
 
-export type ModalKind = 'contracts' | 'finance' | 'menu' | 'log' | 'builder' | 'network' | 'faults' | 'company' | 'facility' | 'research' | 'inbox' | null;
+export type ModalKind = 'contracts' | 'finance' | 'menu' | 'log' | 'builder' | 'network' | 'faults' | 'company' | 'facility' | 'research' | 'inbox' | 'progress' | null;
 
 /** Panellerin çağırdığı eylemler. Hepsi App içinde tanımlanır; paneller durumu doğrudan değiştirmez. */
 export interface UiActions {
