@@ -55,11 +55,10 @@ interface Props {
   selectedRackId: number | null;
   grid: boolean;
   heat: boolean;
-  walking: boolean;
   actions: UiActions;
 }
 
-export function BuildPanel({ state, placement, selectedRackId, grid, heat, walking, actions }: Props): ReactElement {
+export function BuildPanel({ state, placement, selectedRackId, grid, heat, actions }: Props): ReactElement {
   return (
     <aside className="panel build" aria-label="Satın alma">
       <h2 className="panel-title">Satın al</h2>
@@ -116,12 +115,9 @@ export function BuildPanel({ state, placement, selectedRackId, grid, heat, walki
             <button type="button" className="toggle" onClick={actions.resetCamera}>
               <IconCamera /><span>Kamerayı sıfırla</span>
             </button>
-            <button type="button" className={`toggle${walking ? ' is-on' : ''}`} aria-pressed={walking} onClick={actions.toggleWalk} data-toggle="walk">
-              <IconCamera /><span>{walking ? 'Yönetim kamerasına dön' : 'Tesiste yürü'}</span><Key>V</Key>
-            </button>
           </div>
           <p className="group-hint camera-hint">
-            {walking ? 'Yürüyüş: W A S D ile yürü, Q E ya da sol sürükle ile bak, Shift ile hızlan.' : 'Fare: sol sürükle döndür, sağ sürükle kaydır, tekerlek yakınlaştır.'}
+            Fare: sol sürükle döndür, sağ sürükle kaydır, tekerlek yakınlaştır.
           </p>
         </section>
       </div>

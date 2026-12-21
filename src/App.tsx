@@ -103,7 +103,6 @@ export function App(): ReactElement {
   const [dayCard, setDayCard] = useState<DayReport | null>(null);
   const [slots, setSlots] = useState<SlotInfo[]>(readSlots);
   const [sheet, setSheet] = useState<'build' | 'detail' | null>(null);
-  const [walking, setWalking] = useState(false);
   const [builderInit, setBuilderInit] = useState<{ build: BuildParts; name: string } | null>(null);
   const [sound, setSound] = useState(prefs.sound);
   /** Ses motoru her başladığında artar: ortam sesi düzeyleri yeniden uygulanır. */
@@ -318,14 +317,6 @@ export function App(): ReactElement {
     respondComplaint(messageId, reply) { run((s) => respondComplaint(s, messageId, reply)); },
     markInboxRead() { if (store.state.inbox.some((m) => !m.read)) store.dispatch((s) => markInboxRead(s)); },
     setSettings(patch) { run((s) => setSettings(s, patch), true); },
-    toggleWalk() {
-      const scene = sceneRef.current;
-      if (!scene) return;
-      const next = !scene.walking;
-      scene.setWalkMode(next);
-      setWalking(next);
-      if (next) { setPlacement(null); scene.focus(); }
-    },
     removeServer(rackId, serverId) { run((s) => removeServer(s, rackId, serverId)); },
     toggleServer(rackId, serverId) { run((s) => toggleServer(s, rackId, serverId)); },
     repairServer(rackId, serverId) { run((s) => repairServer(s, rackId, serverId)); },
@@ -384,8 +375,6 @@ export function App(): ReactElement {
 
   const startNewGame = useCallback(() => {
     store.replace(createNewGame(randomSeed(), { mode: newMode, difficulty: newDifficulty, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
-    sceneRef.current?.setWalkMode(false);
-    setWalking(false);
     setPlacement(null);
     setSelectedId(null);
     setDayCard(null);
@@ -461,9 +450,7 @@ export function App(): ReactElement {
       if (typing) return;
       const onControl = tag === 'BUTTON' || tag === 'A';
       const key = e.key.length === 1 ? e.key.toLocaleLowerCase('tr-TR') : e.key;
-      if (sceneRef.current?.walking && key !== 'Escape' && key !== 'v' && key !== ' ' && target instanceof HTMLCanvasElement) return; // Yürüyüşte tuşlar sahneye aittir.
       if (key === 'Escape') {
-        if (sceneRef.current?.walking) { actions.toggleWalk(); return; }
         if (placementRef.current) setPlacement(null);
         else if (selectedRef.current !== null) setSelectedId(null);
         return;
@@ -480,7 +467,6 @@ export function App(): ReactElement {
         case 'c': actions.open('contracts'); break;
         case 'f': actions.open('finance'); break;
         case 'm': actions.open('menu'); break;
-        case 'v': actions.toggleWalk(); break;
         case 'n': actions.open('network'); break;
         case 't': actions.open('facility'); break;
         case 'a': actions.open('research'); break;
@@ -524,7 +510,7 @@ export function App(): ReactElement {
     <div className={`app${sheet ? ` sheet-${sheet}` : ''}`} data-day={snap.day}>
       <TopBar state={state} snap={snap} actions={actions} />
 
-      <BuildPanel state={state} placement={placement} selectedRackId={selectedRackId} grid={grid} heat={heat} walking={walking} actions={actions} />
+      <BuildPanel state={state} placement={placement} selectedRackId={selectedRackId} grid={grid} heat={heat} actions={actions} />
 
       <Viewport
         state={state} snap={snap} placement={placement} selectedId={selectedId} overlays={overlays} quality={quality}
@@ -616,8 +602,7 @@ export function App(): ReactElement {
           onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
           onQuality={setQuality} onClose={() => setModal(null)}
           theme={theme} onTheme={setTheme}
-          realNames={state.settings.realNames} sound={sound}
-          onRealNames={(v) => actions.setSettings({ realNames: v })}
+          sound={sound}
           onSound={(v) => { setSound(v); if (v) { ambience.current ??= new Ambience(); if (!ambience.current.start()) pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.'); } else { ambience.current?.stop(); } }}
           onOpen={(kind) => setModal(kind)}
           getFrameMs={() => sceneRef.current?.debug().frameMs ?? null}

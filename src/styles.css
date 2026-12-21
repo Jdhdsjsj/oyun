@@ -49,32 +49,6 @@
 }
 
 /* ------------------------------------------------------------------ arayüz temaları (Menü → Arayüz teması) */
-:root[data-theme='karbon'] {
-  --bg-0: #0b0b0c; --bg-1: #131315; --bg-2: #1b1b1e; --bg-3: #27272b; --line: #2b2b30; --line-2: #45454d;
-  --text: #f3f1ec; --muted: #bab5ab; --dim: #8f8a80;
-  --turq: #ff9838; --blue: #f2c38d; --green: #7fd88a; --amber: #ffd24a; --red: #ff6b6b;
-  --bg-deep: #060607; --bg-inset: #0f0f11; --bg-raise-a: #232326; --bg-raise-b: #161618; --bg-raise-c: #19191c; --bg-active: #111113;
-  --track: #2c2c31; --hover-line: #5d5d67; --sheen: #ffe2c2;
-  --accent-deep: #9a4a08; --accent-mid: #b85a0c; --accent-line: #e07a1f; --accent-ink: #2a1400; --accent-on: #fff6ec; --accent-tint: #3a230c; --accent-tint2: #2a1b0c;
-}
-:root[data-theme='terminal'] {
-  --bg-0: #020705; --bg-1: #06100b; --bg-2: #0b1811; --bg-3: #12261b; --line: #163021; --line-2: #24553b;
-  --text: #d6ffe6; --muted: #8fd0aa; --dim: #5f9c7a;
-  --turq: #39ff88; --blue: #7dffd0; --green: #b6ff5c; --amber: #ffd166; --red: #ff6b6b;
-  --bg-deep: #010403; --bg-inset: #040c08; --bg-raise-a: #0f2218; --bg-raise-b: #07120c; --bg-raise-c: #09160f; --bg-active: #050e09;
-  --track: #143023; --hover-line: #2f7a52; --sheen: #9dffca;
-  --accent-deep: #0b6b34; --accent-mid: #0e8541; --accent-line: #22c867; --accent-ink: #012711; --accent-on: #eafff2; --accent-tint: #0a3a1f; --accent-tint2: #082a18;
-  --font: 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', 'Courier New', monospace;
-  --radius: 3px; --radius-sm: 2px;
-}
-:root[data-theme='neon'] {
-  --bg-0: #0a0614; --bg-1: #110b20; --bg-2: #191130; --bg-3: #241944; --line: #2b1f52; --line-2: #46337e;
-  --text: #f2ebff; --muted: #b9abdb; --dim: #8d7eb5;
-  --turq: #ff4fd8; --blue: #6fd3ff; --green: #6dffb0; --amber: #ffcf5c; --red: #ff6b81;
-  --bg-deep: #05030b; --bg-inset: #0d081a; --bg-raise-a: #22173f; --bg-raise-b: #130c24; --bg-raise-c: #160e2a; --bg-active: #0f091d;
-  --track: #2a1d4f; --hover-line: #6a4fb8; --sheen: #d9c2ff;
-  --accent-deep: #8a1773; --accent-mid: #a61d8b; --accent-line: #d93fb8; --accent-ink: #2b0224; --accent-on: #fff0fb; --accent-tint: #3a0f38; --accent-tint2: #2a0d30;
-}
 :root[data-theme='buz'] {
   --bg-0: #dfe6ef; --bg-1: #f4f7fb; --bg-2: #ffffff; --bg-3: #e4eaf2; --line: #d2dae6; --line-2: #aebbd0;
   --text: #13202f; --muted: #40516a; --dim: #5d6f88;

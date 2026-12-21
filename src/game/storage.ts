@@ -137,9 +137,6 @@ export function summarize(slot: Slot, read: SlotRead): SlotSummary | null {
 export const THEMES = [
   { id: 'buz', label: 'Buz', hint: 'Beyaz paneller, koyu yazı. Oyunun varsayılan görünümü.', swatch: ['#f4f7fb', '#0a7c73'] },
   { id: 'gece', label: 'Gece Mavisi', hint: 'Lacivert zemin, turkuaz vurgu. Oyunun ilk görünümü.', swatch: ['#0b1322', '#3fe0d0'] },
-  { id: 'karbon', label: 'Karbon', hint: 'Kömür grisi zemin, turuncu vurgu. Endüstriyel kontrol odası havası.', swatch: ['#131315', '#ff9838'] },
-  { id: 'terminal', label: 'Terminal', hint: 'Siyah zemin, yeşil yazı, eş aralıklı yazı tipi. Eski usul sistem yöneticisi ekranı.', swatch: ['#06100b', '#39ff88'] },
-  { id: 'neon', label: 'Neon', hint: 'Koyu mor zemin, pembe ve camgöbeği vurgu. Gece kulübü gibi parlak.', swatch: ['#110b20', '#ff4fd8'] },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]['id'];
 

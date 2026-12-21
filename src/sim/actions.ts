@@ -512,7 +512,6 @@ export function setSettings(prev: GameState, patch: Partial<Settings>): ActionRe
   const state = cloneState(prev);
   if (patch.hintLevel === 0 || patch.hintLevel === 1 || patch.hintLevel === 2) state.settings.hintLevel = patch.hintLevel;
   if (typeof patch.autoTechnician === 'boolean') state.settings.autoTechnician = patch.autoTechnician;
-  if (typeof patch.realNames === 'boolean') state.settings.realNames = patch.realNames;
   if (typeof patch.disasters === 'boolean') state.settings.disasters = patch.disasters;
   return done(state, 'Ayar kaydedildi.');
 }

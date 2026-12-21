@@ -64,6 +64,5 @@ export interface UiActions {
   setSpeed(speed: Speed): void;
   toggleGrid(): void;
   toggleHeat(): void;
-  toggleWalk(): void;
   resetCamera(): void;
 }

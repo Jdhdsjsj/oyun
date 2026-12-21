@@ -213,8 +213,6 @@ try {
   await clickCell(page, 4, 4);
   check('Raf eski yerine geri taşındı', (await G(page, (id) => { const r = window.__servercore.store.state.objects.find((o) => o.id === id); return r.x === 4 && r.z === 4; }, rackBefore.id)));
   await page.keyboard.press('Escape');
-  const doors = await G(page, () => { const sc = window.__servercore.scene(); return { wallA: sc.walkable(-2, 0), wallB: sc.walkable(-2, -4.6), energyDoor: sc.walkable(-2, -2), opsDoor: sc.walkable(-2, 3), innerWall: sc.walkable(-1.4, 1), innerDoor: sc.walkable(0, 1), serverSide: sc.walkable(-2.6, 0), energySide: sc.walkable(-1.4, -2), hallWall: sc.walkable(2, 0), hallDoor: sc.walkable(2, -2), hallDoor2: sc.walkable(2, 3) }; });
-  check('Duvarlardan geçilmez; odalar arasındaki beş kapıdan geçilir', doors.wallA === false && doors.wallB === false && doors.innerWall === false && doors.hallWall === false && doors.energyDoor === true && doors.opsDoor === true && doors.innerDoor === true && doors.hallDoor === true && doors.hallDoor2 === true && doors.serverSide === true && doors.energySide === true, JSON.stringify(doors));
   // İkinci sunucu salonu: kilitli başlar, satın alınınca kullanılır.
   n0 = (await st(page)).objects;
   await page.evaluate(() => window.__servercore.scene().setCamera({ x: 6, y: 13, z: 14 }, { x: 5, y: 0, z: 0.5 }));
@@ -428,53 +426,13 @@ try {
   s = await st(page);
   check('Teknisyen süre sonunda arızayı giderdi', s.incidents === 0, `incidents ${s.incidents}`);
 
-  // ============================================================ E) Kamera geçişi ve birinci şahıs gezinti
+  // ============================================================ E) Sadeleştirme: yürüme kipi kaldırıldı
   await page.keyboard.press('Escape');
   const camBefore = await G(page, () => { const c = window.__servercore.scene().camera.position; return [c.x, c.y, c.z]; });
-  await page.click('[data-toggle="walk"]');
-  let w = await G(page, () => ({ ...window.__servercore.scene().walkInfo(), y: window.__servercore.scene().camera.position.y, fov: window.__servercore.scene().camera.fov }));
-  check('Yürüyüş kamerası: göz hizası, oda içinde', w.on && Math.abs(w.y - 1.62) < 0.01 && Math.abs(w.x) < 12 && Math.abs(w.z) < 5, JSON.stringify(w));
-  await page.waitForTimeout(400);
-  await shot(page, 'v2-04-yuruyus');
-  await page.focus('canvas');
-  await page.keyboard.down('w');
-  await page.waitForTimeout(900);
-  await page.keyboard.up('w');
-  const w2 = await G(page, () => window.__servercore.scene().walkInfo());
-  check('W tuşuyla ileri yürünür', w2.z < w.z - 0.2, `${w.z.toFixed(2)} → ${w2.z.toFixed(2)}`);
-  const walls = await G(page, () => {
-    const sc = window.__servercore.scene();
-    sc.walkStep(['w'], 12); const a = sc.walkInfo();
-    sc.walkStep(['a'], 12); const b = sc.walkInfo();
-    sc.walkStep(['s'], 12); const c = sc.walkInfo();
-    sc.walkStep(['d'], 12); const d = sc.walkInfo();
-    return [a, b, c, d].map((p) => [p.x, p.z]);
-  });
-  check('Duvarlardan geçilemez (oda sınırı)', walls.every(([x, z]) => Math.abs(x) <= 12 && Math.abs(z) <= 5), JSON.stringify(walls));
-  const inside = await G(page, () => {
-    const sc = window.__servercore.scene();
-    const st = window.__servercore.store.state;
-    let bad = 0;
-    // Odanın her yerinde rastgele yürü; hiçbir anda bir nesnenin içinde olma.
-    const keys = [['w'], ['a'], ['s'], ['d'], ['w', 'a'], ['s', 'd'], ['w', 'q'], ['s', 'e']];
-    for (let i = 0; i < 120; i++) {
-      sc.walkStep(keys[i % keys.length], 0.7);
-      const p = sc.walkInfo();
-      for (const o of st.objects) {
-        if (o.type === 'cable') continue;
-        const horizontal = o.rot % 2 === 0;
-        const def = { rack_s: [1, 1], rack_l: [1, 2], cool_s: [1, 1], cool_l: [2, 1], sw_s: [1, 1], sw_l: [1, 1], ups: [1, 1], gen: [2, 1], pdu_s: [1, 1], pdu_l: [1, 1], desk: [1, 1] }[o.type];
-        const wd = horizontal ? def : [def[1], def[0]];
-        const minX = o.x - 12, minZ = o.z - 5;
-        if (p.x > minX + 0.05 && p.x < minX + wd[0] - 0.05 && p.z > minZ + 0.05 && p.z < minZ + wd[1] - 0.05) bad++;
-      }
-    }
-    return bad;
-  });
-  check('Raf ve cihazların içinden geçilemez', inside === 0, `içeride ${inside} kare`);
   await page.keyboard.press('v');
-  const camAfter = await G(page, () => { const sc = window.__servercore.scene(); const c = sc.camera.position; return { on: sc.walking, pos: [c.x, c.y, c.z], fov: sc.camera.fov }; });
-  check('V ile yönetim kamerasına dönülür, eski bakış geri gelir', !camAfter.on && camAfter.fov === 42 && camAfter.pos.every((v, i) => Math.abs(v - camBefore[i]) < 1e-6), JSON.stringify(camAfter));
+  await page.waitForTimeout(150);
+  const camAfter = await G(page, () => { const c = window.__servercore.scene().camera.position; return [c.x, c.y, c.z]; });
+  check('Yürüme kipi yok: düğmesi görünmez, V tuşu kamerayı değiştirmez', !(await has(page, '[data-toggle="walk"]')) && camAfter.every((v, i) => Math.abs(v - camBefore[i]) < 1e-6), JSON.stringify(camAfter));
 
   // ============================================================ F) Kesinti, yedek güç, ışıklar
   await place(page, 'pdu_l', 13, 0);
@@ -525,11 +483,8 @@ try {
   check('İlk sunucu hatıra olarak saklandı', s.mementos === 1 && s.servers === 14, `mementos ${s.mementos} servers ${s.servers}`);
   await page.keyboard.press('Escape');
   await page.keyboard.press('m');
-  await page.waitForSelector('[data-pref="realNames"]');
-  const namesBefore = (await st(page)).realNames;
-  await page.click('[data-pref="realNames"]');
-  s = await st(page);
-  check('Gerçek/kurgusal parça adı tercihi değişir', s.realNames === !namesBefore && /gerçek ürün özellikleri değildir/.test(await txt(page, '.modal')), JSON.stringify({ r: s.realNames, t: (await txt(page, '.modal')).slice(0, 120) }));
+  await page.waitForSelector('[data-pref="sound"]');
+  check('Parça adı ayarı kaldırıldı: tek ad seti (gerçek ürün aileleri) kullanılır', !(await has(page, '[data-pref="realNames"]')) && (await st(page)).realNames === true);
   await page.waitForTimeout(300);
   const amb = await G(page, () => { const a = window.__servercore.ambience(); return a ? { active: a.active, levels: a.levels, on: document.querySelector('[data-pref="sound"]').checked } : null; });
   check('Ses varsayılan açıktır: ilk etkileşimde ses bağlamı kurulur, seviyeler hesaplanır', !!amb && amb.on && amb.active && amb.levels.hum > 0 && amb.levels.gen === 0, JSON.stringify(amb));
@@ -561,7 +516,7 @@ try {
   await page.click('[data-theme-pick="gece"]');
   const themeNight = await G(page, () => ({ attr: document.documentElement.dataset.theme ?? null, pref: JSON.parse(localStorage.getItem('servercore.prefs')).theme, scheme: getComputedStyle(document.documentElement).colorScheme }));
   await page.click('[data-theme-pick="buz"]');
-  check('Arayüz teması menüden değişir ve saklanır (beş tema)', themeNight.attr === null && themeNight.pref === 'gece' && themeNight.scheme === 'dark' && (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => document.querySelectorAll('[data-theme-pick]').length)) === 5, JSON.stringify(themeNight));
+  check('Arayüz teması menüden değişir ve saklanır (iki tema: Buz ve Gece Mavisi)', themeNight.attr === null && themeNight.pref === 'gece' && themeNight.scheme === 'dark' && (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => Array.from(document.querySelectorAll('[data-theme-pick]')).map((b) => b.getAttribute('data-theme-pick')).join())) === 'buz,gece', JSON.stringify(themeNight));
 
   // ============================================================ H) Kaydet → yeni oyun (serbest) → yükle
   const before = await st(page);

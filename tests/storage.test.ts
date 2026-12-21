@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { chooseSaveSlot, deleteSlot, MANUAL_SLOTS, readSlot, SLOT_LABEL, slotKey, writeSlot, type Slot, type SlotRead } from '../src/game/storage';
+import { chooseSaveSlot, deleteSlot, MANUAL_SLOTS, readPrefs, readSlot, SLOT_LABEL, slotKey, THEMES, writeSlot, type Slot, type SlotRead } from '../src/game/storage';
 import { createNewGame } from '../src/sim/engine';
 import { serializeSave } from '../src/sim/save';
 
@@ -61,4 +61,17 @@ test('kaydet düğmesi yuvayı kendi seçer: aynı oyun kendi yuvasına, yeni oy
   disk.set(slotKey('manualb'), '{bozuk');
   assert.equal(readSlot('manualb').status, 'corrupt');
   assert.equal(chooseSaveSlot(reads(), 404), null);
+});
+
+test('temalar: beyaz (Buz) varsayılan, Gece Mavisi seçenek; kaldırılan temayı seçmiş olan varsayılana döner', () => {
+  assert.deepEqual(THEMES.map((t) => t.id), ['buz', 'gece']);
+  assert.equal(readPrefs().theme, 'buz', 'tercih yokken beyaz tema');
+  assert.equal(readPrefs().sound, true, 'ses varsayılan açık');
+  disk.set('servercore.prefs', JSON.stringify({ theme: 'gece', sound: false }));
+  assert.equal(readPrefs().theme, 'gece');
+  assert.equal(readPrefs().sound, false);
+  for (const gone of ['karbon', 'terminal', 'neon']) {
+    disk.set('servercore.prefs', JSON.stringify({ theme: gone }));
+    assert.equal(readPrefs().theme, 'buz', gone);
+  }
 });

@@ -40,8 +40,7 @@ npm run dist:win     # Windows'ta: release/ klasörüne kurulum dosyası (SERVER
 5. **İş al.** Sözleşmeler (`C`) ekranında her iş türü farklı kaynak ister; tablo neyin eksik olduğunu gösterir.
 6. **Zamanı başlat.** `Boşluk` duraklatır/başlatır, `1` `2` `3` hızı değiştirir.
 
-Diğer kısayollar: `G` ızgara, `H` ısı haritası, `V` tesiste yürü / yönetim kamerası, `T` tesis yönetimi ve ekip, `F` finans, `M` menü, `Esc` vazgeç.
-Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılır, `Shift` hızlandırır.
+Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve ekip, `A` araştırma, `P` müşteri mesajları, `B` hedefler ve başarımlar, `F` finans, `M` menü, `Esc` vazgeç.
 
 ### Öne çıkan sistemler
 
@@ -67,7 +66,7 @@ Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılı
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
-- **Arayüz temaları:** varsayılan beyaz (Buz) tema ve dört koyu tema.
+- **Arayüz temaları:** varsayılan beyaz (Buz) ve koyu (Gece Mavisi).
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
 
 ## Kayıt uyumluluğu
@@ -81,7 +80,7 @@ src/sim/      Saf simülasyon: kurallar, ekonomi, ısı, ağ, arıza, görev, ka
 src/sim/config.ts   Tüm denge değerleri, odalar, çalışanlar
 src/sim/catalog.ts  Parça kataloğu (veri)
 src/game/     Oyun durumu, sabit adımlı saat, kayıt deposu
-src/three/    3D sahne (Three.js): oda, modeller, kamera, yürüyüş
+src/three/    3D sahne (Three.js): oda, modeller, kamera, çalışan figürleri, avlu
 src/ui/       Arayüz (React)
 src/audio/    Ortam sesi (Web Audio ile üretilir, ses dosyası yok)
 electron/     Masaüstü kabuğu
@@ -106,6 +105,6 @@ Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekte
 
 ## Donanım adları hakkında
 
-Parça kataloğunda ve ağ anahtarlarında gerçek ürün ailelerinin adları kullanılabilir (Menü'den kurgusal adlara geçilebilir). Fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Logo ve ürün görseli kullanılmaz. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur. Oyunun ticari olarak yayımlanması düşünülürse marka kullanımı ayrıca hukuki incelemeden geçirilmelidir.
+Parça kataloğunda ve ağ anahtarlarında gerçek ürün ailelerinin adları kullanılır. Fiyat, güç ve kapasite değerleri oyun dengesi için uydurulmuş örneklerdir; gerçek ürün özellikleri değildir. Logo ve ürün görseli kullanılmaz. Marka adları sahiplerine aittir; bu oyunla bir ilişkileri ya da sponsorlukları yoktur. Oyunun ticari olarak yayımlanması düşünülürse marka kullanımı ayrıca hukuki incelemeden geçirilmelidir.
 
 Yazı tipi: Fira Sans (SIL Open Font License; `src/fonts/OFL.txt`).

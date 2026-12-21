@@ -59,6 +59,7 @@ test('kaydet → yükle: tesis, sözleşmeler ve tüm yeni sistemler birebir kor
   assert.equal(loaded.state.incidents.length, 1);
   assert.equal(loaded.state.mementos.length, 1);
   assert.equal(loaded.state.settings.hintLevel, 2);
+  assert.equal(loaded.state.settings.realNames, true, 'parça adı ayarı kaldırıldı: her zaman gerçek ürün aileleri');
   assert.equal(loaded.state.net.plan, 'isp_s');
   assert.deepEqual(computeSnapshot(loaded.state), computeSnapshot(state));
   assert.deepEqual(runTicks(loaded.state, 300).state, runTicks(state, 300).state, 'yüklenen oyun aynı şekilde devam eder');

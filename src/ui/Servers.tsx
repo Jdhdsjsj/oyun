@@ -306,7 +306,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             </button>
           )}
           <p className="note">{CATALOG_DISCLAIMER}</p>
-          <p className="note">Adlar: {real ? 'gerçek ürün aileleri' : 'kurgusal'} — menüden değiştirebilirsin. Raf: {rack ? OBJECTS[rack.type].name : 'seçili değil'}.</p>
+          <p className="note">Raf: {rack ? OBJECTS[rack.type].name : 'seçili değil'}.</p>
         </div>
       </div>
     </Modal>

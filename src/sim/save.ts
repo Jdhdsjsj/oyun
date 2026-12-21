@@ -592,7 +592,7 @@ function readState(raw: unknown): GameState {
       upsCharge: clamp(safe(power.upsCharge, 1), 0, 1), outageAcc: Math.max(0, safe(power.outageAcc)), outageTicks: Math.max(0, Math.round(safe(power.outageTicks))),
     },
     net: { plan: findIsp(typeof net.plan === 'string' ? net.plan : null)?.id ?? null, legacyUplink: net.legacyUplink === true },
-    settings: { hintLevel: hint, autoTechnician: settings.autoTechnician === true, realNames: settings.realNames !== false, disasters: settings.disasters !== false },
+    settings: { hintLevel: hint, autoTechnician: settings.autoTechnician === true, realNames: true, disasters: settings.disasters !== false },
     // Eski kayıtlarda çalışan listesi yoktur: boş ekip olarak açılır.
     staff,
     crew: readCrew(raw.crew, staff),

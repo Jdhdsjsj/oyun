@@ -179,7 +179,6 @@ export class SceneView {
   private lightLevel = 1;
   private emergency = 0;
   private accent: number = COLORS.turquoise;
-  private readonly walk = { on: false, x: 0, z: 0, yaw: 0, pitch: 0, keys: new Set<string>(), saved: null as { pos: THREE.Vector3; target: THREE.Vector3 } | null };
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly resizeObserver: ResizeObserver | null = null;
@@ -555,13 +554,8 @@ export class SceneView {
       this.usingKeyboard = false;
     };
     on('pointermove', (e) => {
-      if (this.walk.on && this.down && (e.buttons & 1) === 1) {
-        this.walk.yaw -= e.movementX * 0.0042;
-        this.walk.pitch = THREE.MathUtils.clamp(this.walk.pitch - e.movementY * 0.0042, -1.1, 1.1);
-      }
       setPointer(e);
     });
-    on('keyup', (e) => this.walk.keys.delete(e.key.toLowerCase()));
     on('pointerdown', (e) => {
       setPointer(e);
       this.down = { x: e.clientX, y: e.clientY, button: e.button };
@@ -584,7 +578,6 @@ export class SceneView {
     on('contextmenu', (e) => e.preventDefault());
     on('keydown', (e) => this.onKeyDown(e));
     on('blur', () => {
-      this.walk.keys.clear();
       this.usingKeyboard = false;
       this.pointerDirty = true;
     });
@@ -598,19 +591,6 @@ export class SceneView {
 
   private onKeyDown(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (this.walk.on) {
-      const key = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(key)) {
-        this.walk.keys.add(key);
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === 'Enter') {
-        this.updateHover();
-        this.activate();
-        e.preventDefault();
-      }
-      return;
-    }
     const move = (dx: number, dz: number): void => {
       const base = this.usingKeyboard ? this.keyboardCell : (this.cursorCell ?? this.keyboardCell);
       this.keyboardCell = {
@@ -984,122 +964,6 @@ export class SceneView {
     geo.computeBoundingSphere();
   }
 
-  // ---------------------------------------------------------------- birinci şahıs gezinti
-
-  get walking(): boolean {
-    return this.walk.on;
-  }
-
-  /** Yönetim kamerası ile tesis içinde yürüme arasında geçiş. */
-  setWalkMode(on: boolean): void {
-    if (on === this.walk.on) return;
-    const w = this.walk;
-    w.keys.clear();
-    if (on) {
-      w.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
-      this.controls.enabled = false;
-      w.on = true;
-      // Giriş: odanın ön kenarına en yakın boş nokta.
-      const start = this.freeSpotNear(0, CONFIG.grid.d / 2 - 0.6);
-      w.x = start.x;
-      w.z = start.z;
-      w.yaw = 0;
-      w.pitch = -0.08;
-      this.camera.fov = 66;
-    } else {
-      w.on = false;
-      this.controls.enabled = true;
-      this.camera.fov = 42;
-      if (w.saved) {
-        this.camera.position.copy(w.saved.pos);
-        this.controls.target.copy(w.saved.target);
-        this.camera.lookAt(this.controls.target);
-      }
-      w.saved = null;
-    }
-    this.camera.updateProjectionMatrix();
-    if (on) this.applyWalkCamera();
-    this.pointerDirty = true;
-  }
-
-  /** Test ve erişilebilirlik için: yürüyüş konumu. */
-  walkInfo(): { on: boolean; x: number; z: number; yaw: number } {
-    return { on: this.walk.on, x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw };
-  }
-
-  /** Verilen nokta duvarların içinde ve hiçbir nesneye girmiyorsa true. */
-  private walkable(x: number, z: number): boolean {
-    const r = 0.26;
-    const hw = (CONFIG.grid.w * 1) / 2 - r - 0.08;
-    const hd = (CONFIG.grid.d * 1) / 2 - r - 0.08;
-    if (x < -hw || x > hw || z < -hd || z > hd) return false;
-    // Odalar arası duvarlar: yalnızca kapı boşluklarından geçilir.
-    for (const wall of WALLS) {
-      const perp = wall.axis === 'x' ? x - (wall.at - CONFIG.grid.w / 2) : z - (wall.at - CONFIG.grid.d / 2);
-      if (Math.abs(perp) >= r + 0.05) continue;
-      const along = wall.axis === 'x' ? z + CONFIG.grid.d / 2 : x + CONFIG.grid.w / 2;
-      if (along <= wall.from - r || along >= wall.to + r) continue;
-      if (!wall.doors.some(([d0, d1]) => along > d0 + r && along < d1 - r)) return false;
-    }
-    for (const obj of this.state?.objects ?? []) {
-      if (OBJECTS[obj.type].kind === 'decor') continue; // Kablo kanalının üstünden geçilir.
-      const b = objectBounds(obj);
-      if (x > b.min.x - r && x < b.max.x + r && z > b.min.z - r && z < b.max.z + r) return false;
-    }
-    return true;
-  }
-
-  private freeSpotNear(x: number, z: number): { x: number; z: number } {
-    for (let ring = 0; ring < 14; ring++) {
-      for (let i = -ring; i <= ring; i++) {
-        for (const [dx, dz] of [[i, -ring], [i, ring], [-ring, i], [ring, i]] as const) {
-          const px = x + dx * 0.5;
-          const pz = z - Math.abs(dz) * 0.5 + (dz > 0 ? 0 : 0);
-          if (this.walkable(px, pz)) return { x: px, z: pz };
-        }
-      }
-    }
-    return { x, z };
-  }
-
-  private applyWalkCamera(): void {
-    const w = this.walk;
-    this.camera.position.set(w.x, 1.62, w.z);
-    this.camera.rotation.set(w.pitch, w.yaw, 0, 'YXZ');
-  }
-
-  private stepWalk(dt: number): void {
-    const w = this.walk;
-    const has = (...names: string[]): boolean => names.some((n) => w.keys.has(n));
-    const turn = (has('q') ? 1 : 0) - (has('e') ? 1 : 0);
-    w.yaw += turn * dt * 1.9;
-    const fwd = (has('w', 'arrowup') ? 1 : 0) - (has('s', 'arrowdown') ? 1 : 0);
-    const side = (has('d', 'arrowright') ? 1 : 0) - (has('a', 'arrowleft') ? 1 : 0);
-    if (fwd !== 0 || side !== 0) {
-      const speed = (has('shift') ? 4.2 : 2.4) * dt;
-      const len = Math.hypot(fwd, side);
-      const sin = Math.sin(w.yaw), cos = Math.cos(w.yaw);
-      const dx = ((-sin * fwd + cos * side) / len) * speed;
-      const dz = ((-cos * fwd - sin * side) / len) * speed;
-      // Eksenler ayrı denenir: duvara ya da rafa sürtünerek kayılabilir.
-      if (this.walkable(w.x + dx, w.z)) w.x += dx;
-      if (this.walkable(w.x, w.z + dz)) w.z += dz;
-      this.pointerDirty = true;
-    }
-    this.applyWalkCamera();
-  }
-
-  /** Test için: yürüyüşte bir tuşu basılı tutulmuş gibi işler. */
-  walkStep(keys: string[], seconds: number): void {
-    if (!this.walk.on) return;
-    const before = new Set(this.walk.keys);
-    this.walk.keys.clear();
-    keys.forEach((kk) => this.walk.keys.add(kk));
-    for (let t = 0; t < seconds; t += 1 / 60) this.stepWalk(1 / 60);
-    this.walk.keys.clear();
-    before.forEach((kk) => this.walk.keys.add(kk));
-  }
-
   setAccent(color: number): void {
     if (color === this.accent) return;
     this.accent = color;
@@ -1385,8 +1249,7 @@ export class SceneView {
     if (this.disposed) return;
     const dt = Math.min(0.1, Math.max(0, dtSeconds));
     this.time += dt;
-    if (this.walk.on) this.stepWalk(dt);
-    else this.controls.update();
+    this.controls.update();
     this.updateDoors(dt);
     if (this.pointerDirty) this.updateHover();
 
