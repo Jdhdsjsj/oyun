@@ -55,6 +55,7 @@ const st = (page) => G(page, () => {
     chronicle: st.chronicle.map((c) => c.title), company: st.company, hint: st.settings.hintLevel, realNames: st.settings.realNames,
     outage: s.snap.power.outage, pf: s.snap.power.factor, cpu: s.snap.nominal.cpu, gpu: s.snap.nominal.gpu, income: s.snap.dailyIncome,
     version: st.version, legacy: st.net.legacyUplink, mementos: st.mementos.length, day: s.snap.day,
+    difficulty: st.difficulty, stage: st.stage, achievements: st.achievements.map((a) => a.id), runId: st.runId,
   };
 });
 /** Durumu doğrudan değiştirir (yalnızca senaryo kurmak için). */
@@ -83,13 +84,25 @@ const toasts = (page) => G(page, () => Array.from(document.querySelectorAll('.to
 const closeModal = async (page) => { await page.keyboard.press('Escape'); await page.waitForTimeout(150); };
 const runFor = async (page, ms, speed = '3') => { await page.keyboard.press(speed); await page.waitForTimeout(ms); await page.keyboard.press('0').catch(() => {}); await G(page, () => window.__servercore.store.setSpeed(0)); };
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+/** Toplama penceresindeki montaj adımlarını sırayla tamamlar (anakart, işlemci, güç kaynağı, kablolar). */
+const assemble = async (page) => {
+  for (const step of ['mount-board', 'mount-cpu', 'mount-psu']) {
+    if ((await G(page, (st) => document.querySelector(`[data-step="${st}"]`)?.getAttribute('aria-pressed'), step)) !== 'true') await page.click(`[data-step="${step}"]`);
+  }
+  const cables = await G(page, () => Array.from(document.querySelectorAll('[data-step^="cable-"]')).filter((b) => b.getAttribute('aria-pressed') !== 'true').map((b) => b.getAttribute('data-step')));
+  for (const cable of cables) await page.click(`[data-step="${cable}"]`);
+};
+/** En üstteki (son açılan) pencerenin metni. */
+const topModal = (page) => G(page, () => Array.from(document.querySelectorAll('.modal')).at(-1)?.textContent ?? '');
+const asmDone = (page) => G(page, () => document.querySelector('[data-assembly-done]')?.getAttribute('data-assembly-done'));
 
 let page; let s;
 try {
   // ============================================================ A) Yeni oyun: 6 adımlı kurulum
   page = await newPage();
   s = await st(page);
-  check('Yeni oyun: v2 durumu, başlangıç bütçesi, boş oda', s.version === 2 && s.money === 14000 && s.objects === 0 && s.speed === 0, JSON.stringify(s));
+  check('Yeni oyun: v3 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 3 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
+  check('Varsayılan arayüz beyaz (Buz) temadır', (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => getComputedStyle(document.documentElement).colorScheme)) === 'light');
   check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
   await place(page, 'rack_s', 4, 4);
   s = await st(page);
@@ -148,6 +161,15 @@ try {
   await page.click('[data-action="save-template"]');
   s = await st(page);
   check('Yapılandırma şablon olarak kaydedildi', s.templates === 1 && /Atölye Düğümü/.test(await toasts(page)), await toasts(page));
+  // Montaj: parçalar elle takılıp kablolar bağlanmadan sunucu rafa takılamaz.
+  const beforeAsm = await G(page, () => { const b = document.querySelector('[data-action="install-build"]'); return { off: b.getAttribute('aria-disabled'), why: b.getAttribute('title') ?? '' }; });
+  check('Montaj bitmeden rafa takma düğmesi pasif ve nedenini söyler', beforeAsm.off === 'true' && /montaj/i.test(beforeAsm.why) && (await asmDone(page)) === '0', JSON.stringify(beforeAsm));
+  await page.click('[data-step="cable-mb"]');
+  check('Güç kaynağı takılmadan kablo bağlanamaz; nedeni gösterilir', /güç kaynağını tak/i.test(await txt(page, '[data-assembly-tip]')), await txt(page, '[data-assembly-tip]'));
+  await page.click('[data-step="mount-cpu"]');
+  check('Anakart takılmadan işlemci takılamaz', /anakartı tak/i.test(await txt(page, '[data-assembly-tip]')), await txt(page, '[data-assembly-tip]'));
+  await assemble(page);
+  check('Anakart, işlemci, güç kaynağı takılıp üç kablo bağlanınca montaj tamamlanır', (await asmDone(page)) === '1' && (await G(page, () => document.querySelector('[data-action="install-build"]').getAttribute('aria-disabled'))) !== 'true' && /6\/6/.test(await txt(page, '.steps-title')), await txt(page, '.steps'));
   await shot(page, 'v2-02-yapilandirici');
   await page.click('[data-action="install-build"]');
   await page.waitForTimeout(200);
@@ -232,8 +254,24 @@ try {
   await page.click('.detail [data-open="builder"]');
   await page.waitForFunction(() => !!window.__assembly);
   await page.waitForTimeout(400);
+  const click3d = async (kind, index = 0) => { const pt = await G(page, ([k, i]) => window.__assembly.slotClient(k, i), [kind, index]); await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(450); };
+  const asmEmpty = await G(page, () => window.__assembly.info());
+  check('Yeni sunucuda kasa boş açılır: anakart, işlemci, güç kaynağı takılı değil', !asmEmpty.board && !asmEmpty.cpu && !asmEmpty.psu && asmEmpty.cables[0] === 0 && asmEmpty.ram[1] === 0 && asmEmpty.drive[1] >= 2, JSON.stringify(asmEmpty));
+  await click3d('board');
+  const asmBoard = await G(page, () => window.__assembly.info());
+  check('3D kasada anakartın yerine tıklayınca anakart takılır, bellek yuvaları belirir', asmBoard.board && asmBoard.ram[1] >= 4 && !asmBoard.cpu, JSON.stringify(asmBoard));
+  await click3d('cpu');
+  await click3d('psu');
+  const asmParts = await G(page, () => window.__assembly.info());
+  check('İşlemci ve güç kaynağı 3D kasada tıklanarak takılır', asmParts.cpu && asmParts.psu && asmParts.cables[0] === 0 && asmParts.cables[1] === 3, JSON.stringify(asmParts));
+  for (const i of [0, 1, 2]) await click3d('cable', i);
+  const asmCabled = await G(page, () => window.__assembly.info());
+  check('Kablolar bağlantı noktalarına tıklanarak tek tek bağlanır; montaj tamamlanır', asmCabled.cables[0] === 3 && (await asmDone(page)) === '1', JSON.stringify(asmCabled));
+  await click3d('cable', 2);
+  check('Bağlı kabloya tıklayınca kablo ayrılır; montaj yeniden eksik sayılır', (await G(page, () => window.__assembly.info().cables[0])) === 2 && (await asmDone(page)) === '0');
+  await click3d('cable', 2);
   const asm0 = await G(page, () => window.__assembly.info());
-  check('3D montaj görünümü açılır: kasa, bellek / disk / ekran kartı yuvaları', asm0.meshes > 20 && asm0.ram[1] >= 4 && asm0.drive[1] >= 2 && asm0.ram[0] >= 1 && asm0.drive[0] >= 1, JSON.stringify(asm0));
+  check('3D montaj görünümü: kasa, bellek / disk yuvaları, kablolar', asm0.meshes > 20 && asm0.ram[1] >= 4 && asm0.drive[1] >= 2 && asm0.ram[0] >= 1 && asm0.drive[0] >= 1 && asm0.cables[0] === 3, JSON.stringify(asm0));
   const emptyRam = await G(page, (i) => window.__assembly.slotClient('ram', i), asm0.ram[0]);
   await page.mouse.click(emptyRam.x, emptyRam.y);
   await page.waitForTimeout(500);
@@ -253,7 +291,8 @@ try {
   await closeModal(page);
   await page.click('.detail [data-inspect]');
   await page.waitForFunction(() => !!window.__assembly);
-  check('Takılı sunucunun kasası incelenebilir', /Sunucuyu incele/.test(await txt(page, '.modal')) && (await G(page, () => window.__assembly.info().meshes)) > 20, (await txt(page, '.modal')).slice(0, 80));
+  const asmInspect = await G(page, () => window.__assembly.info());
+  check('Takılı sunucunun kasası incelenebilir: parçalar takılı, kablolar bağlı görünür', /Sunucuyu incele/.test(await txt(page, '.modal')) && asmInspect.meshes > 20 && asmInspect.board && asmInspect.cpu && asmInspect.psu && asmInspect.cables[0] === asmInspect.cables[1] && (await asmDone(page)) === '1', JSON.stringify(asmInspect));
   await closeModal(page);
   // Elle kablolama: ikinci bir anahtar koy, rafı ona bağla.
   await place(page, 'sw_s', 9, 9);
@@ -271,7 +310,7 @@ try {
   // ============================================================ B3) Ekip: isteğe bağlı çalışanlar
   await page.keyboard.press('t');
   await page.waitForSelector('[data-hire="satis"]');
-  check('Yeni oyunda çalışan yok; dört rol işe alınabilir', (await G(page, () => window.__servercore.store.state.staff.length)) === 0 && (await G(page, () => document.querySelectorAll('[data-hire]').length)) === 4);
+  check('Yeni oyunda çalışan yok; beş rol işe alınabilir', (await G(page, () => window.__servercore.store.state.staff.length)) === 0 && (await G(page, () => document.querySelectorAll('[data-hire]').length)) === 5);
   await page.click('[data-hire="satis"]');
   check('Masa yokken işe alım reddedilir ve neden söylenir', (await G(page, () => window.__servercore.store.state.staff.length)) === 0 && /Boş masa yok/.test(await toasts(page)), await toasts(page));
   await closeModal(page);
@@ -286,6 +325,9 @@ try {
   await page.click('.detail [data-assign-tech]');
   const techRack = await G(page, () => { const st = window.__servercore.store.state; return { rack: st.techRackId, at: st.objects.find((o) => o.id === st.techRackId)?.x }; });
   check('Bakım teknisyeni seçili rafa atanır', techRack.at === 4 && /atamayı kaldır/.test(await txt(page, '.detail [data-assign-tech]')), JSON.stringify(techRack));
+  await page.waitForTimeout(300);
+  const figTech = await G(page, () => window.__servercore.scene().extrasInfo().figures);
+  check('Sahnede çalışan figürü: teknisyen atandığı rafa doğru yürür / rafın başında durur', figTech.length === 1 && figTech[0].role === 'teknisyen' && (figTech[0].pose === 'walk' || figTech[0].pose === 'work'), JSON.stringify(figTech));
   await page.keyboard.press('Escape');
   await page.keyboard.press('t');
   await page.waitForSelector('[data-fire="teknisyen"]');
@@ -488,15 +530,38 @@ try {
   await page.click('[data-pref="realNames"]');
   s = await st(page);
   check('Gerçek/kurgusal parça adı tercihi değişir', s.realNames === !namesBefore && /gerçek ürün özellikleri değildir/.test(await txt(page, '.modal')), JSON.stringify({ r: s.realNames, t: (await txt(page, '.modal')).slice(0, 120) }));
-  await page.click('[data-pref="sound"]');
   await page.waitForTimeout(300);
-  const amb = await G(page, () => { const a = window.__servercore.ambience(); return a ? { active: a.active, levels: a.levels } : null; });
-  check('Ortam sesi açılır: ses bağlamı kurulur, seviyeler hesaplanır', !!amb && amb.active && amb.levels.hum > 0 && amb.levels.gen === 0, JSON.stringify(amb));
+  const amb = await G(page, () => { const a = window.__servercore.ambience(); return a ? { active: a.active, levels: a.levels, on: document.querySelector('[data-pref="sound"]').checked } : null; });
+  check('Ses varsayılan açıktır: ilk etkileşimde ses bağlamı kurulur, seviyeler hesaplanır', !!amb && amb.on && amb.active && amb.levels.hum > 0 && amb.levels.gen === 0, JSON.stringify(amb));
+  // İşaret sesleri: olaylar ses çıkarır; yangın sireni yangın sürerken çalar, oyun duraklayınca susar.
+  const cueTest = await G(page, async () => {
+    const sc = window.__servercore; const a = sc.ambience(); const store = sc.store;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const before = { ...a.played };
+    a.play('alarm'); a.play('success'); a.play('message');
+    const keep = store.state.hazards.active; const speed = store.getSnapshot().speed;
+    const withFire = structuredClone(store.state);
+    withFire.hazards.active = { kind: 'yangin', roomId: 'sunucu', objectId: null, startMinute: withFire.minute, endMinute: withFire.minute + 600, mitigated: false };
+    store.replace(withFire); store.setSpeed(1); await wait(250);
+    const sirenRunning = a.sirenOn;
+    store.setSpeed(0); await wait(250);
+    const sirenPaused = a.sirenOn;
+    const calm = structuredClone(store.state); calm.hazards.active = keep; store.replace(calm); store.setSpeed(speed); await wait(150);
+    return { played: a.played, before, sirenRunning, sirenPaused, sirenAfter: a.sirenOn };
+  });
+  check('İşaret sesleri çalar (alarm, başarı, mesaj); yangın sireni yangında çalar, duraklatınca ve yangın bitince susar', (cueTest.played.alarm ?? 0) > (cueTest.before.alarm ?? 0) && (cueTest.played.success ?? 0) > (cueTest.before.success ?? 0) && (cueTest.played.message ?? 0) > (cueTest.before.message ?? 0) && cueTest.sirenRunning && !cueTest.sirenPaused && !cueTest.sirenAfter, JSON.stringify(cueTest));
   await page.waitForTimeout(2500);
   const sig = await G(page, () => window.__servercore.ambience().measure());
   check('Ortam sesi gerçekten sinyal üretir (hoparlöre giden düzey ölçüldü, kırpılma yok)', sig.state === 'running' && sig.rms > 0.002 && sig.peak < 0.9, JSON.stringify(sig));
   check('Menüde akıcılık (kare/sn) göstergesi var', /kare\/sn/.test(await txt(page, '[data-fps]')) || /ölçülüyor/.test(await txt(page, '[data-fps]')), await txt(page, '[data-fps]'));
   await page.click('[data-pref="sound"]');
+  await page.waitForTimeout(200);
+  check('Ses menüden kapatılabilir; tercih saklanır', (await G(page, () => !window.__servercore.ambience().active && JSON.parse(localStorage.getItem('servercore.prefs')).sound === false)));
+  // Tema: menüden değişir, tercih saklanır.
+  await page.click('[data-theme-pick="gece"]');
+  const themeNight = await G(page, () => ({ attr: document.documentElement.dataset.theme ?? null, pref: JSON.parse(localStorage.getItem('servercore.prefs')).theme, scheme: getComputedStyle(document.documentElement).colorScheme }));
+  await page.click('[data-theme-pick="buz"]');
+  check('Arayüz teması menüden değişir ve saklanır (beş tema)', themeNight.attr === null && themeNight.pref === 'gece' && themeNight.scheme === 'dark' && (await G(page, () => document.documentElement.dataset.theme)) === 'buz' && (await G(page, () => document.querySelectorAll('[data-theme-pick]').length)) === 5, JSON.stringify(themeNight));
 
   // ============================================================ H) Kaydet → yeni oyun (serbest) → yükle
   const before = await st(page);
@@ -513,7 +578,29 @@ try {
   s = await st(page);
   check('Serbest mod: sınırsız bütçe, yeni şirket adı, boş oda', s.mode === 'serbest' && s.money > 9_000_000 && s.objects === 0 && s.company.name === 'Deneme Sahası', JSON.stringify({ mode: s.mode, money: s.money, co: s.company }));
   check('Serbest mod etiketi görünür', /Serbest mod/.test(await txt(page, '.quick')));
+  // Kayıt yuvaları: yeni oyun "Kaydet" deyince boş yuvaya gider, önceki oyunun kaydına dokunmaz.
   await page.keyboard.press('m');
+  await page.waitForSelector('[data-save]');
+  await page.click('[data-save]');
+  await page.waitForTimeout(250);
+  const slotsNow = await G(page, () => { const rd = (k) => { const t = localStorage.getItem(k); return t ? JSON.parse(t).state : null; }; return { a: rd('servercore.save.manual')?.company.name, b: rd('servercore.save.manualb')?.company.name, c: rd('servercore.save.manualc')?.company.name ?? null }; });
+  check('Yeni oyunun kaydı ikinci yuvaya yazılır; ilk yuvadaki oyun yerinde kalır', slotsNow.a === 'Kuzey Yıldızı Veri' && slotsNow.b === 'Deneme Sahası' && slotsNow.c === null, JSON.stringify(slotsNow));
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-save-slot="manual"]');
+  check('Menüde üç kayıt yuvası ve otomatik kayıt listelenir', (await G(page, () => Array.from(document.querySelectorAll('.slots [data-slot]')).map((e) => e.getAttribute('data-slot')).join())) === 'manual,manualb,manualc,auto', await txt(page, '.slots'));
+  await page.click('[data-save-slot="manual"]');
+  await page.waitForTimeout(200);
+  check('Başka oyunun kaydının üzerine yazmadan önce onay sorulur', /Kayıt 1 yuvasında başka bir oyun var/.test(await topModal(page)) && /Kuzey Yıldızı Veri/.test(await topModal(page)), (await topModal(page)).slice(0, 200));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  if (!(await has(page, '[data-delete-slot="manualb"]'))) { await page.keyboard.press('m'); await page.waitForSelector('[data-delete-slot="manualb"]'); }
+  await page.click('[data-delete-slot="manualb"]');
+  await page.waitForTimeout(200);
+  const delAsk = await topModal(page);
+  await page.click('.modal .btn-danger, .modal [data-confirm]');
+  await page.waitForTimeout(200);
+  check('Kayıt silmeden önce sorulur; onaylanınca yalnızca o yuva silinir', /Kayıt 2/.test(delAsk) && /geri getirilemez/.test(delAsk) && (await G(page, () => localStorage.getItem('servercore.save.manualb') === null && localStorage.getItem('servercore.save.manual') !== null)), delAsk.slice(0, 160));
+  if (!(await has(page, '[data-load="manual"]'))) await page.keyboard.press('m');
   await page.waitForSelector('[data-load="manual"]');
   await page.click('[data-load="manual"]');
   await page.waitForTimeout(300);
@@ -528,7 +615,7 @@ try {
   await page.waitForTimeout(400);
   s = await st(page);
   const v1 = JSON.parse(V1_SAVE).state;
-  check('v1 kaydı v2\'ye taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 2 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
+  check('v1 kaydı v3\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 3 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
   check('Taşınan tesis hizmet vermeye devam eder', s.service === 1 && s.income > 0 && s.unconnected === 0);
   const raw = await G(page, () => JSON.parse(localStorage.getItem('servercore.save.manual')).version);
   check('Diskteki eski kayıt yükleme sırasında değiştirilmez', raw === 1, `sürüm ${raw}`);
@@ -545,6 +632,58 @@ try {
   page = await newPage(1440, 900, { fn: () => localStorage.setItem('servercore.save.manual', '{"app":"servercore","version":2,"state":{"money":"x"'), arg: null });
   const startTxt = await txt(page, '.modal');
   check('Bozuk kayıt çökertmez; anlaşılır biçimde bildirilir', /bozuk|okunamadı|yüklenemiyor/i.test(startTxt), startTxt.slice(0, 200));
+  await page.context().close();
+
+  // ============================================================ J2) Zorluk, hedef aşamaları, başarımlar, avlu
+  page = await newPage();
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-new-game]');
+  await page.click('[data-new-game]');
+  await page.waitForSelector('[data-difficulty="kolay"]');
+  const diffs = await G(page, () => Array.from(document.querySelectorAll('[data-difficulty]')).map((b) => `${b.getAttribute('data-difficulty')}:${b.getAttribute('aria-checked')}`).join());
+  check('Yeni oyun penceresinde üç zorluk seçeneği var; normal seçili gelir', diffs === 'kolay:false,normal:true,zor:false', diffs);
+  await page.click('[data-difficulty="kolay"]');
+  await page.click('.modal .btn-danger, .modal [data-confirm]');
+  await page.waitForTimeout(300);
+  s = await st(page);
+  check('Kolay zorluk: başlangıç parası ₺22.000', s.difficulty === 'kolay' && s.money === 22000 && s.stage === 0, JSON.stringify({ d: s.difficulty, m: s.money }));
+  check('Hedef paneli ilk aşamayı gösterir', /Hedef 1\/4: İlk adım/.test(await txt(page, '[data-goal-stage]')) && /\/ 50 çekirdek/.test(await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent)), await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent.slice(-220)));
+  await patch(page, (st) => { st.money = 300000; st.settings.disasters = false; });
+  await place(page, 'rack_s', 4, 4);
+  for (let i = 0; i < 3; i++) await page.click('.detail [data-buy-server="bal"]');
+  await place(page, 'sw_s', 1, 8);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await page.waitForSelector('[data-plan="isp_s"]');
+  await page.click('[data-plan="isp_s"] button');
+  await closeModal(page);
+  await runFor(page, 1200, '1');
+  s = await st(page);
+  check('İlk hedef tamamlanır (72 çekirdek, %60 memnuniyet): sıradaki hedefe geçilir, kasa değişmez', s.stage === 1 && /Hedef 2\/4: Mahalle sunucusu/.test(await txt(page, '[data-goal-stage]')) && s.chronicle.includes('İlk adım'), JSON.stringify({ stage: s.stage, cpu: s.cpu, goal: await txt(page, '[data-goal-stage]') }));
+  check('Başarım kazanılır ve bildirilir: ilk sunucu', s.achievements.includes('ilk_sunucu') && /Başarım kazanıldı|Hedef tamamlandı/.test(await toasts(page)), JSON.stringify(s.achievements) + ' | ' + (await toasts(page)).slice(0, 200));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('b');
+  await page.waitForSelector('.stages');
+  const prog = await G(page, () => ({
+    stages: Array.from(document.querySelectorAll('[data-stage]')).map((e) => e.getAttribute('data-stage-status')).join(),
+    badges: document.querySelectorAll('[data-achievement]').length,
+    got: Array.from(document.querySelectorAll('[data-achievement][data-got="1"]')).map((e) => e.getAttribute('data-achievement')),
+    fits: (() => { const r = document.querySelector('.modal').getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })(),
+  }));
+  check('Hedefler ve başarımlar penceresi (B): dört aşama, on dört başarım, kazanılanlar işaretli', prog.stages === 'done,now,next,next' && prog.badges === 14 && prog.got.includes('ilk_sunucu') && prog.fits && /Kolay/.test(await txt(page, '.modal')), JSON.stringify(prog));
+  await shot(page, 'v3-01-hedefler');
+  await closeModal(page);
+  // Avlu: güneş panelleri araştırmadan sonra, jeneratörün dış ünitesi jeneratör kurulunca görünür.
+  const yard0 = await G(page, () => window.__servercore.scene().extrasInfo());
+  await patch(page, (st) => { st.research.done = ['dagitim', 'gunes']; });
+  await place(page, 'gen', 10, 2);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  const yard1 = await G(page, () => window.__servercore.scene().extrasInfo());
+  check('Dışarıda güneş panelleri (araştırmadan sonra) ve jeneratörün yakıt tankı ile bacası (jeneratör kurulunca) görünür', !yard0.solar && !yard0.yard && yard1.solar && yard1.solarPanels === 6 && yard1.yard && !yard1.generatorRunning, JSON.stringify({ yard0, yard1 }));
+  await G(page, () => window.__servercore.scene().setCamera({ x: 19, y: 7.5, z: 8.5 }, { x: 9, y: 0.6, z: -1 }));
+  await page.waitForTimeout(700);
+  await shot(page, 'v3-02-avlu');
   await page.context().close();
 
   // ============================================================ K) Çözünürlükler

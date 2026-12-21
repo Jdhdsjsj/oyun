@@ -376,11 +376,11 @@ export function ProgressModal({ state, snap, onClose }: { state: GameState; snap
         })}
       </ol>
       <h3 className="sub">Başarımlar <span className="count">{state.achievements.length}/{ACHIEVEMENTS.length}</span></h3>
-      <ul className="badges">
+      <ul className="ach-list">
         {ACHIEVEMENTS.map((a) => {
           const got = state.achievements.find((x) => x.id === a.id);
           return (
-            <li key={a.id} className={`badge${got ? ' is-got' : ''}`} data-achievement={a.id} data-got={got ? '1' : '0'}>
+            <li key={a.id} className={`ach${got ? ' is-got' : ''}`} data-achievement={a.id} data-got={got ? '1' : '0'}>
               <IconStar />
               <div>
                 <strong>{a.title}</strong>

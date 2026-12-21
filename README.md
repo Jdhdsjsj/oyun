@@ -11,9 +11,9 @@ Son sürüm deponun **Releases** bölümünde durur: <https://github.com/Jdhdsjs
 
 Kurulum yönetici izni istemez (yalnızca senin kullanıcına kurar); terminal ya da geliştirme sunucusu gerekmez. İmzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır" ile açılır. Kaldırmak için Windows'ta Ayarlar → Uygulamalar → SERVERCORE.
 
-**Güncelleme:** Releases'taki yeni kurulum dosyasını eskisinin üzerine kur. Masaüstü kısayolu silinmişse geri gelir.
+**Güncelleme:** Oyunun içinden: **Menü → Sürüm ve güncelleme → Güncellemeyi denetle**. Yeni sürüm varsa oyun kurulum dosyasını Releases bölümünden indirir, boyutunu ve SHA-256 özetini doğrular, kurar ve yeniden açılır. İstersen Releases'taki yeni kurulum dosyasını elle eskisinin üzerine de kurabilirsin; masaüstü kısayolu silinmişse geri gelir.
 
-**Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (`servercore.save.manual.json`, `servercore.save.auto.json`). Oyunu güncellemek ya da kaldırmak kayıtlara dokunmaz; eski taşınabilir EXE ile oynanmış kayıtlar da kurulu oyunda açılır. Klasörün yolu oyun içinde Menü'de de yazar.
+**Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (üç elle kayıt yuvası: `servercore.save.manual.json`, `…manualb.json`, `…manualc.json`; otomatik kayıt: `servercore.save.auto.json`). Oyunu güncellemek ya da kaldırmak kayıtlara dokunmaz; eski taşınabilir EXE ile oynanmış kayıtlar da kurulu oyunda açılır. Klasörün yolu oyun içinde Menü'de de yazar.
 
 Kurulum dosyası bu depodaki **GitHub Actions** iş akışıyla (Actions → **Windows EXE**) Windows üzerinde derlenir; `main` dalındaki her başarılı derleme Releases bölümünde son sürüm olarak yayımlanır.
 
@@ -48,7 +48,7 @@ Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılı
 - **Odalar:** Sunucu odası, enerji odası (güç ünitesi, UPS, jeneratör), operasyon odası (çalışan masaları) ve satın alınınca açılan **ikinci sunucu salonu**. Kapılı cam bölmelerle ayrılır; duvarlar ısıyı da ayırır.
 - **Altyapı ısısı:** Güç üniteleri, UPS, çalışan jeneratör ve dolu masalar bulundukları odayı ısıtır; 30 °C üstünde güç üniteleri daha az güç dağıtır. Her odaya soğutucu konabilir.
 - **Taşıma:** Seçili nesnede "Taşı" — nesne içindekilerle birlikte, ücretsiz olarak yeni yerine gider.
-- **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde açık kasa 3D görünür; boş bellek / disk / ekran kartı yuvasına tıklayınca parça takılır, dolu yuvaya tıklayınca sökülür. Takılı bir sunucunun kasası "Kasayı incele" ile açılır. Raf seçilince cam kapağı açılır.
+- **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde kasa boş açılır. Anakartı, işlemciyi ve güç kaynağını yerlerine tıklayarak takarsın; her kabloyu (anakart, işlemci, disk, varsa ekran kartı) kendi bağlantı noktasına tıklayarak bağlarsın. Bellek, disk ve ekran kartı yuvaları da tıklanır. Montaj bitmeden sunucu rafa takılamaz. Güç kaynağı yetmezse pencere uygun olanı önerir (12 güç kaynağı, 450 W – 4800 W, yedekli seçenekler).
 - **Şablonlar ve toplu kurulum:** kaydedilen şablonla "Rafı doldur".
 - **Beş iş türü:** web, yapay zekâ, oyun sunucusu, video, bulut yedekleme; her birinin güvenilirlik düzeyi var.
 - **Ağ:** internet tarifeleri, anahtar girişleri; raf kendiliğinden en yakın anahtara bağlanır ya da kablosunu elle istediğin anahtara takarsın.
@@ -60,6 +60,14 @@ Yürüyüşte `W A S D` ile yürünür, `Q E` ya da sol sürükleme ile bakılı
   - Bakım Teknisyeni — arızalara çağrı ücreti olmadan müdahale eder; bir rafa atanırsa o raf yarı hızda yıpranır.
   - Müşteri Temsilcisi — memnuniyet daha yavaş düşer, daha hızlı toparlanır.
   - Enerji Mühendisi — elektrik faturası %12 düşer.
+  - Güvenlik Görevlisi — kameralı odada hırsızlığı önler (kamerasız odada yarı yarıya); yangın yarı sürede söner.
+  - Çalışanların morali, maaş düzeyi ve vardiyası vardır; sıcak operasyon odası verimi düşürür. Vardiyadaki çalışanlar sahnede masalarında oturur, teknisyen arızalı rafa yürür.
+- **Felaketler ve güvenlik:** yangın, su baskını, DDoS saldırısı, hırsızlık; söndürme sistemi, pompa, güvenlik duvarı, kamera. Menüden kapatılabilir.
+- **Araştırma ağacı:** soğutma, enerji (güneş panelleri, batarya) ve donanım dalları. Güneş panelleri araştırılınca binanın dışında görünür; jeneratörün yakıt tankı ve egzoz bacası da dışarıdadır.
+- **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
+- **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
+- **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **Arayüz temaları:** varsayılan beyaz (Buz) tema ve dört koyu tema.
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
 
 ## Kayıt uyumluluğu
@@ -85,14 +93,16 @@ tools/        Test koşucusu, tarayıcı içi uçtan uca test, denge aracı
 
 ## Otomatik deneme
 
-Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme, yükleme ve pencerenin kapanması. Ardından gerçek `%APPDATA%\SERVERCORE\saves` klasörüyle bir kez daha açıp kaydın oraya yazıldığını doğrular, kurulum dosyasını sessizce kurar, **masaüstüne kısayol geldiğini** denetler ve oyunu o kısayolun gösterdiği yerden açarak kurulumdan önceki kaydın yerinde durduğunu doğrular. Son olarak kısayolu silip kurulumu üzerine kurar: kısayol geri gelmeli, kayıt silinmemeli, oyun yine açılmalıdır. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve varsayılan olarak geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz (`SERVERCORE_SMOKE_REAL_DIR=1` yalnızca derleme makinesi içindir).
+Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme, yükleme ve pencerenin kapanması. Ardından gerçek `%APPDATA%\SERVERCORE\saves` klasörüyle bir kez daha açıp kaydın oraya yazıldığını doğrular, kurulum dosyasını sessizce kurar, **masaüstüne kısayol geldiğini** denetler ve oyunu o kısayolun gösterdiği yerden açarak kurulumdan önceki kaydın yerinde durduğunu doğrular. Son olarak kısayolu silip kurulumu üzerine kurar: kısayol geri gelmeli, kayıt silinmemeli, oyun yine açılmalıdır. Ayrıca EXE'nin simgesinin oyunun simgesi olduğunu, ikinci kayıt yuvasının ayrı dosyaya yazıldığını ve oyun içi güncellemenin Releases'taki son kurulum dosyasını indirip boyut ve SHA-256 ile doğrulayabildiğini (kurmadan) denetler. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve varsayılan olarak geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz (`SERVERCORE_SMOKE_REAL_DIR=1` yalnızca derleme makinesi içindir).
 
 ## Bilinen sınırlar
 
-- 3D montajda bellek, disk ve ekran kartı yuvalara tıklanarak takılır; kasa, anakart, işlemci, güç kaynağı ve ek soğutma listeden seçilir (3D görünüm seçimi anında gösterir).
-- Operasyon odasının sıcaklığı çalışanları etkilemez; ısı haritasında görünür ama bir sonucu yoktur.
+- 3D montajda hangi parçanın kullanılacağı (kasa, anakart modeli, işlemci, güç kaynağı, ek soğutma) listeden seçilir; takma ve kablo bağlama 3D kasada yapılır. Kablolar köşeli çizilir, sürüklenmez: bağlantı noktasına tıklanır.
+- Jeneratörün kendisi enerji odasına kurulur; dışarıda görünen yakıt tankı ve egzoz bacasıdır.
+- Çalışan figürleri hedeflerine düz yürür; duvarların içinden geçebilirler.
+- Hedef aşamaları para ödülü vermez.
 - Akıcılık yalnızca ekran kartı olmayan derleme makinesinde ölçüldü; kendi bilgisayarındaki değeri Menü → Grafik kalitesi altında görürsün.
-- Ortam sesi isteğe bağlıdır ve varsayılan olarak kapalıdır.
+- Sesler tarayıcıda ilk tıklamadan sonra başlar (tarayıcı kuralı).
 
 ## Donanım adları hakkında
 
