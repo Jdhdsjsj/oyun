@@ -6,7 +6,7 @@ import { money, num } from '../sim/format';
 import { canAfford } from '../sim/num';
 import type { GameState } from '../sim/types';
 import { Key } from './common';
-import { IconBolt, IconCable, IconCamera, IconFan, IconGrid, IconHeat, IconRack, IconServer, IconSnow } from './icons';
+import { IconBolt, IconCable, IconCamera, IconDrop, IconFan, IconFlame, IconGrid, IconHeat, IconRack, IconServer, IconShield, IconSnow } from './icons';
 import type { Placement, UiActions } from './types';
 
 const GROUPS: { title: string; hint: string; items: ObjectTypeId[] }[] = [
@@ -14,6 +14,7 @@ const GROUPS: { title: string; hint: string; items: ObjectTypeId[] }[] = [
   { title: 'Soğutma', hint: 'Sıcak rafların yakınına koy.', items: ['cool_s', 'cool_l'] },
   { title: 'Ağ', hint: 'Raflar anahtara bağlanmadan iş alamaz. İnternet tarifesini Ağ penceresinden seç.', items: ['sw_s', 'sw_l'] },
   { title: 'Güç', hint: 'Güç üniteleri kapasiteyi artırır; UPS ve jeneratör kesintide tesisi ayakta tutar.', items: ['pdu_s', 'pdu_l', 'ups', 'gen'] },
+  { title: 'Güvenlik', hint: 'Felaketlere karşı önlem: söndürme ve pompa bulunduğu odayı korur; kamera ve güvenlik görevlisi hırsızlığı, güvenlik duvarı saldırıyı önler.', items: ['fire_sup', 'pump', 'camera', 'firewall'] },
   { title: 'Operasyon', hint: 'Her çalışana bir masa gerekir. Çalışanları Tesis yönetiminden (T) işe alırsın.', items: ['desk'] },
   { title: 'Dekor', hint: 'Yalnızca görünüm.', items: ['cable'] },
 ];
@@ -25,6 +26,10 @@ function objectIcon(type: ObjectTypeId): ReactNode {
   if (kind === 'pdu' || kind === 'ups' || kind === 'generator') return <IconBolt />;
   if (kind === 'switch') return <IconGrid />;
   if (kind === 'desk') return <IconServer />;
+  if (kind === 'suppression') return <IconFlame />;
+  if (kind === 'pump') return <IconDrop />;
+  if (kind === 'camera') return <IconCamera />;
+  if (kind === 'firewall') return <IconShield />;
   return <IconCable />;
 }
 
@@ -37,6 +42,10 @@ export function objectFacts(def: ObjectDef): string {
   if (def.kind === 'ups') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.backupMinutes} dk`;
   if (def.kind === 'desk') return 'Bir çalışan için yer';
   if (def.kind === 'generator') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.startDelayMinutes} dk gecikme`;
+  if (def.kind === 'suppression') return 'Odasındaki yangını söndürür';
+  if (def.kind === 'pump') return 'Odasındaki su baskınını boşaltır';
+  if (def.kind === 'camera') return 'Odasını izler: hırsızlığa karşı';
+  if (def.kind === 'firewall') return `${num(def.scrubMbps ?? 0)} Mbps saldırı trafiğini süzer`;
   return 'Oynanışı etkilemez';
 }
 

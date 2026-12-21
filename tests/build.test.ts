@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultBuild, evaluateBuild, LEGACY_SPECS, PSU_HEADROOM } from '../src/sim/build';
-import { CATALOG_DISCLAIMER, CPUS, GPUS, partName, PREBUILT, type BuildParts } from '../src/sim/catalog';
+import {
+  assemblyIssues, CABLE_IDS, CABLE_LABEL, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, LEGACY_SPECS, PSU_HEADROOM, requiredCables, suggestPsu, syncAssembly,
+  toggleCable, toggleMount,
+} from '../src/sim/build';
+import { BOARDS, CATALOG_DISCLAIMER, CHASSIS, CPUS, DRIVES, GPUS, partName, PREBUILT, PSUS, RAMS, type BuildParts } from '../src/sim/catalog';
 import { deleteTemplate, fillRack, installBuild, installTemplate, placeObject, saveTemplate, templateSpec } from '../src/sim/actions';
 import { computeSnapshot, createNewGame } from '../src/sim/engine';
 import type { GameState } from '../src/sim/types';
@@ -150,4 +153,118 @@ test('katalog: iki ad seti, veri odaklı yapı ve uyarı metni', () => {
   assert.match(CATALOG_DISCLAIMER, /gerçek ürün özellikleri değildir/);
   assert.match(CATALOG_DISCLAIMER, /sponsorlukları yoktur/);
   assert.equal(LEGACY_SPECS.eco!.cpu, 8);
+});
+
+test('her kasa, işlemci ve hızlandırıcı bileşimi için yeten bir güç kaynağı vardır (yedeklisi de)', () => {
+  let checked = 0;
+  for (const chassis of CHASSIS) {
+    for (const board of BOARDS) {
+      const ram = RAMS.filter((r) => r.type === board.ramType).at(-1)!;
+      for (const cpu of CPUS.filter((c) => c.socket === board.socket)) {
+        for (const gpu of [null, ...GPUS]) {
+          if (gpu && chassis.gpuBays === 0) continue;
+          // En ağır kurulum: tüm bellek, disk ve hızlandırıcı yuvaları dolu.
+          const parts = {
+            chassis: chassis.id, board: board.id, cpu: cpu.id, ram: ram.id, ramCount: board.ramSlots, drive: DRIVES.at(-1)!.id, driveCount: chassis.driveBays,
+            gpu: gpu ? gpu.id : null, gpuCount: gpu ? chassis.gpuBays : 0, cooling: 'cool_liq',
+          };
+          const enough = PSUS.filter((psu) => evaluateBuild({ ...parts, psu: psu.id }, 'deneme').ok);
+          const what = `${chassis.id} + ${cpu.id} + ${parts.gpuCount} × ${gpu?.id ?? 'hızlandırıcı yok'}`;
+          assert.ok(enough.length > 0, `${what}: hiçbir güç kaynağı yetmiyor`);
+          assert.ok(enough.some((psu) => psu.redundant), `${what}: yeten yedekli güç kaynağı yok`);
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 40);
+});
+
+test('güç kaynakları çeşitlidir: küçükten büyüğe, yedekli ve yüksek verimli seçenekler', () => {
+  assert.ok(PSUS.length >= 10, `en az on seçenek (${PSUS.length})`);
+  assert.equal(new Set(PSUS.map((p) => p.id)).size, PSUS.length);
+  assert.ok(PSUS.filter((p) => p.redundant).length >= 4, 'en az dört yedekli seçenek');
+  assert.ok(PSUS.some((p) => p.efficiency >= 0.96), 'yüksek verimli (titanyum) seçenek');
+  assert.ok(Math.max(...PSUS.map((p) => p.capacityKw)) >= 4.8, 'dört büyük hızlandırıcıyı taşıyan seçenek');
+  for (const psu of PSUS) assert.ok(psu.price > 0 && psu.efficiency > 0.85 && psu.efficiency < 1 && psu.capacityKw > 0, psu.id);
+  // Aynı türde (yedekli / yedeksiz, standart verim) büyük kaynak daha pahalıdır.
+  for (const redundant of [false, true]) {
+    const line = PSUS.filter((p) => p.redundant === redundant && p.efficiency < 0.96).sort((a, b) => a.capacityKw - b.capacityKw);
+    for (let i = 1; i < line.length; i++) assert.ok(line[i]!.price > line[i - 1]!.price, `${line[i]!.id} > ${line[i - 1]!.id}`);
+  }
+});
+
+test('uygun güç kaynağı önerisi: sistemi taşıyan en ucuz kaynağı bulur', () => {
+  const heavy = { ...defaultBuild(), chassis: 'c4u', board: 'b_am5', cpu: 'cpu_am64', ram: 'ram5_64', ramCount: 8, drive: 'ssd4', driveCount: 4, gpu: 'gpu_l', gpuCount: 4, psu: 'psu045' };
+  assert.equal(evaluateBuild(heavy, 'ağır').ok, false, 'küçük güç kaynağı yetmez');
+  const pick = suggestPsu(heavy);
+  assert.ok(pick, 'bir öneri vardır');
+  const fixed = evaluateBuild({ ...heavy, psu: pick!.id }, 'ağır');
+  assert.equal(fixed.ok, true, fixed.issues.map((i) => i.text).join(' '));
+  const cheaper = PSUS.filter((p) => p.price < pick!.price && evaluateBuild({ ...heavy, psu: p.id }, 'ağır').ok);
+  assert.deepEqual(cheaper, [], 'daha ucuz yeterli kaynak yoktur');
+  assert.equal(suggestPsu(heavy, true)!.redundant, true, 'istenirse yedekli önerir');
+  const light = defaultBuild();
+  assert.equal(suggestPsu(light)!.id, 'psu045', 'küçük sisteme en küçük kaynak yeter');
+});
+
+test('montaj: anakart, işlemci ve güç kaynağı takılmadan, kablolar bağlanmadan sunucu tamamlanmaz', () => {
+  const build = { ...base(), gpu: 'gpu_m', gpuCount: 2, psu: 'psu16' };
+  assert.deepEqual(requiredCables(build), ['mb', 'cpu', 'drive', 'gpu']);
+  assert.deepEqual(requiredCables({ ...build, gpu: null, gpuCount: 0 }), ['mb', 'cpu', 'drive'], 'hızlandırıcı yoksa hızlandırıcı kablosu gerekmez');
+  for (const id of CABLE_IDS) assert.ok(CABLE_LABEL[id].length > 5);
+
+  const full = fullAssembly(build);
+  assert.deepEqual(full, { board: true, cpu: true, psu: true, cables: ['mb', 'cpu', 'drive', 'gpu'] });
+  assert.deepEqual(assemblyIssues(build, full), [], 'tam montajda eksik yoktur');
+
+  const empty = emptyAssembly();
+  assert.deepEqual(empty, { board: false, cpu: false, psu: false, cables: [] });
+  const issues = assemblyIssues(build, empty);
+  assert.deepEqual(issues.map((i) => i.part), ['board', 'cpu', 'psu', 'cable', 'cable', 'cable', 'cable']);
+  assert.match(issues[0]!.text, /Anakart takılı değil/);
+  assert.match(issues.at(-1)!.text, /Ekran kartı güç kablosu/);
+
+  const oneMissing = assemblyIssues(build, { ...full, cables: ['mb', 'cpu', 'drive'] });
+  assert.equal(oneMissing.length, 1);
+  assert.equal(oneMissing[0]!.part, 'cable');
+});
+
+test('montaj adımları: parça sökülünce ona bağlı parçalar ve kablolar da ayrılır', () => {
+  const build = { ...base(), gpu: 'gpu_m', gpuCount: 1, psu: 'psu16' };
+  const full = fullAssembly(build);
+  // İşlemci anakarta takılır: anakart yokken işlemci takılamaz.
+  assert.equal(toggleMount(build, emptyAssembly(), 'cpu').ok, false);
+  const withBoard = toggleMount(build, emptyAssembly(), 'board');
+  assert.ok(withBoard.ok && withBoard.assembly.board);
+  const withCpu = toggleMount(build, withBoard.ok ? withBoard.assembly : emptyAssembly(), 'cpu');
+  assert.ok(withCpu.ok && withCpu.assembly.cpu);
+  // İşlemci takılıyken anakart sökülemez.
+  const stuck = toggleMount(build, full, 'board');
+  assert.equal(stuck.ok, false);
+  if (!stuck.ok) assert.match(stuck.reason, /Önce işlemciyi sök/);
+  // İşlemci sökülünce işlemci güç kablosu ayrılır.
+  const noCpu = toggleMount(build, full, 'cpu');
+  assert.ok(noCpu.ok && !noCpu.assembly.cpu);
+  if (noCpu.ok) assert.deepEqual(noCpu.assembly.cables, ['mb', 'drive', 'gpu']);
+  // Güç kaynağı sökülünce bütün kablolar ayrılır.
+  const noPsu = toggleMount(build, full, 'psu');
+  assert.ok(noPsu.ok && !noPsu.assembly.psu);
+  if (noPsu.ok) assert.deepEqual(noPsu.assembly.cables, []);
+
+  // Kablo: güç kaynağı ve hedef parça takılı olmalı.
+  const noPower = toggleCable(build, { ...full, psu: false, cables: [] }, 'mb');
+  assert.equal(noPower.ok, false);
+  if (!noPower.ok) assert.match(noPower.reason, /güç kaynağı/i);
+  assert.equal(toggleCable(build, { board: true, cpu: false, psu: true, cables: [] }, 'cpu').ok, false, 'işlemci yokken işlemci kablosu takılmaz');
+  assert.equal(toggleCable({ ...build, gpu: null, gpuCount: 0 }, fullAssembly({ ...build, gpu: null, gpuCount: 0 }), 'gpu').ok, false, 'hızlandırıcı yokken kablosu takılmaz');
+  const plugged = toggleCable(build, { board: true, cpu: true, psu: true, cables: [] }, 'gpu');
+  assert.ok(plugged.ok);
+  if (plugged.ok) assert.deepEqual(plugged.assembly.cables, ['gpu']);
+  const unplugged = toggleCable(build, full, 'gpu');
+  assert.ok(unplugged.ok);
+  if (unplugged.ok) assert.deepEqual(unplugged.assembly.cables, ['mb', 'cpu', 'drive']);
+
+  // Yapılandırma değişince artık gerekmeyen kablolar düşer.
+  assert.deepEqual(syncAssembly({ ...build, gpu: null, gpuCount: 0 }, full).cables, ['mb', 'cpu', 'drive']);
 });

@@ -7,7 +7,9 @@ import type { Speed } from '../game/store';
 import { Key, SeverityIcon, SEVERITY_LABEL } from './common';
 import { IconBell, IconPause, IconPlay } from './icons';
 import { companyHex } from '../sim/company';
-import { IconRack, IconWrench } from './icons';
+import { IconFlask, IconMail, IconRack, IconWrench } from './icons';
+import { openComplaints, unreadCount } from '../sim/customers';
+import { researchProgress } from '../sim/research';
 import type { UiActions } from './types';
 
 interface Props {
@@ -52,7 +54,13 @@ export function BottomBar({ state, snap, speed, actions }: Props): ReactElement 
         <button type="button" className={`btn btn-xs quick-alert${state.incidents.length > 0 ? ' has-alert' : ''}`} onClick={() => actions.open('faults')} data-open="faults" title="Arıza araştırma">
           <IconWrench /> <span>Arıza</span> <b data-alert-count>{state.incidents.length}</b>
         </button>
-        <button type="button" className="btn btn-xs" onClick={() => actions.open('facility')} data-open="facility" title="Tesis yönetimi"><IconRack /> <span>Tesis</span></button>
+        <button type="button" className="btn btn-xs" onClick={() => actions.open('facility')} data-open="facility" title="Tesis yönetimi, ekip ve güvenlik (T)"><IconRack /> <span>Tesis</span></button>
+        <button type="button" className="btn btn-xs" onClick={() => actions.open('research')} data-open="research" title="Araştırma ağacı (A)">
+          <IconFlask /> <span>Araştırma</span>{state.research.active ? <b data-research-progress>%{Math.round(researchProgress(state) * 100)}</b> : null}
+        </button>
+        <button type="button" className={`btn btn-xs quick-alert${openComplaints(state) > 0 ? ' has-alert' : ''}`} onClick={() => actions.open('inbox')} data-open="inbox" title="Müşteri mesajları (P)">
+          <IconMail /> <span>Mesajlar</span> <b data-unread>{unreadCount(state)}</b>
+        </button>
         <button type="button" className="btn btn-xs quick-company" onClick={() => actions.open('company')} data-open="company" title="Şirket kimliği ve geçmişi">
           <span className="dot" style={{ background: companyHex(state.company.color) }} /> <span>{state.company.name}</span>
         </button>

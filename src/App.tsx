@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { CONFIG, OBJECTS, roomsFor, type ObjectTypeId } from './sim/config';
 import {
-  acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, hireStaff, setRackUplink, unlockRoom, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
+  acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, giveStaffBonus, hireStaff, markInboxRead, respondComplaint, setRackUplink, setStaffPay, setStaffShift, startResearch, unlockRoom, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
   keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
   saveTemplate, setAllCoolers, setCompany, setIspPlan, setRackPower, setSettings, toggleObject, toggleServer,
 } from './sim/actions';
@@ -11,6 +11,7 @@ import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
+import { HazardBanner, InboxModal, ResearchModal } from './ui/Extras';
 import { createNewGame, dayOf, objectLabel } from './sim/engine';
 import { kw, money, percent, signedMoney, temp } from './sim/format';
 import { canAfford } from './sim/num';
@@ -18,7 +19,7 @@ import { parseSave, serializeSave } from './sim/save';
 import { HEAT_STOPS, TEMP_BAND_LABEL } from './sim/thermal';
 import type { ActionResult, DayReport, GameState, PlacedObject, Rot, Severity } from './sim/types';
 import { GameStore, type Speed } from './game/store';
-import { deleteSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot } from './game/storage';
+import { deleteSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot, type ThemeId } from './game/storage';
 import type { Quality, SceneView } from './three/SceneView';
 import { BottomBar } from './ui/BottomBar';
 import { BuildPanel, objectFacts } from './ui/BuildPanel';
@@ -90,6 +91,7 @@ export function App(): ReactElement {
   const [heat, setHeat] = useState(prefs.heat);
   const [quality, setQuality] = useState<Quality>(prefs.quality);
   const [tutorialHidden, setTutorialHidden] = useState(prefs.tutorialHidden);
+  const [theme, setTheme] = useState<ThemeId>(prefs.theme);
   const [modal, setModal] = useState<ModalKind>(null);
   const [financeDay, setFinanceDay] = useState<number | null>(null);
   const [dialog, setDialog] = useState<Dialog>(bootDialog);
@@ -172,7 +174,13 @@ export function App(): ReactElement {
     return () => window.clearTimeout(t);
   }, [dayCard]);
 
-  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden }); }, [grid, heat, quality, tutorialHidden]);
+  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme }); }, [grid, heat, quality, tutorialHidden, theme]);
+
+  // Arayüz teması kök öğeye yazılır; stil dosyası renkleri buna göre seçer.
+  useEffect(() => {
+    if (theme === 'gece') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   // Sayfa yeni sürümle yeniden yüklenirse (yayınlanmış sürümde) oyun kaldığı yerden sürer.
   useEffect(() => { hotApi()?.snapshot?.(() => ({ save: serializeSave(store.state) })); }, [store]);
@@ -253,6 +261,12 @@ export function App(): ReactElement {
       setModal('builder');
     },
     fireStaff(role) { run((s) => fireStaff(s, role)); },
+    setStaffPay(role, level) { run((s) => setStaffPay(s, role, level)); },
+    setStaffShift(role, shift) { run((s) => setStaffShift(s, role, shift)); },
+    giveStaffBonus(role) { run((s) => giveStaffBonus(s, role)); },
+    startResearch(id) { run((s) => startResearch(s, id)); },
+    respondComplaint(messageId, reply) { run((s) => respondComplaint(s, messageId, reply)); },
+    markInboxRead() { if (store.state.inbox.some((m) => !m.read)) store.dispatch((s) => markInboxRead(s)); },
     setSettings(patch) { run((s) => setSettings(s, patch), true); },
     toggleWalk() {
       const scene = sceneRef.current;
@@ -404,6 +418,8 @@ export function App(): ReactElement {
         case 'v': actions.toggleWalk(); break;
         case 'n': actions.open('network'); break;
         case 't': actions.open('facility'); break;
+        case 'a': actions.open('research'); break;
+        case 'p': actions.open('inbox'); break;
         case 'Delete':
         case 'Backspace':
           if (selectedRef.current !== null) actions.requestRemove(selectedRef.current); else return;
@@ -461,6 +477,8 @@ export function App(): ReactElement {
             <p>Mavi serin, yeşil ideal, sarıdan itibaren sunucular yavaşlar, kırmızıda yıpranır.</p>
           </div>
         )}
+
+        <HazardBanner state={state} snap={snap} />
 
         {hovered && !placement && (
           <div className="overlay overlay-bl hover-chip" aria-hidden="true">
@@ -528,6 +546,7 @@ export function App(): ReactElement {
           onNewGame={() => setDialog({ kind: 'newGame' })}
           onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
           onQuality={setQuality} onClose={() => setModal(null)}
+          theme={theme} onTheme={setTheme}
           realNames={state.settings.realNames} sound={sound}
           onRealNames={(v) => actions.setSettings({ realNames: v })}
           onSound={(v) => { setSound(v); if (v) { ambience.current ??= new Ambience(); if (!ambience.current.start()) pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.'); } else { ambience.current?.stop(); } }}
@@ -540,6 +559,8 @@ export function App(): ReactElement {
       {modal === 'faults' && <FaultsModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'company' && <CompanyModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'facility' && <FacilityModal state={state} snap={snap} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'research' && <ResearchModal state={state} actions={actions} onClose={() => setModal(null)} />}
+      {modal === 'inbox' && <InboxModal state={state} actions={actions} onClose={() => setModal(null)} />}
 
       {dialog?.kind === 'start' && (
         <Modal

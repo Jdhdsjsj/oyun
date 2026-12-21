@@ -10,6 +10,7 @@ import { IconBolt, IconChart, IconCoin, IconContract, IconGauge, IconHeat, IconM
 import { duration, num } from '../sim/format';
 import { IconGrid as IconGridNet } from './icons';
 import type { UiActions } from './types';
+import { reputationTier } from '../sim/customers';
 
 interface StatProps {
   icon: ReactNode;
@@ -175,13 +176,14 @@ export function TopBar({ state, snap, actions }: Props): ReactElement {
           }
         />
         <Stat
-          id="rep" icon={<IconSmile />} label="Memnuniyet" value={percent(state.reputation / 100)} tone={repTone}
+          id="rep" icon={<IconSmile />} label="Memnuniyet" value={percent(state.reputation / 100)} tone={repTone} status={reputationTier(state.reputation).label}
           meter={{ value: state.reputation / 100, text: percent(state.reputation / 100) }}
           onClick={() => actions.open('contracts')}
           tip={
             <>
               Müşterilerin sana duyduğu güven. Tam hizmet verdikçe yükselir, hizmet aksadıkça ve müşteri ayrıldıkça düşer.
               Yüksek memnuniyet daha büyük ve daha kârlı teklifler getirir. Hedef: %{CONFIG.goals.reputation}.
+              <span className="tip-lines"><span>İtibar kademesi: {reputationTier(state.reputation).label}</span><span>{reputationTier(state.reputation).hint}</span></span>
             </>
           }
         />

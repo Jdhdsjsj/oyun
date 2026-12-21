@@ -141,6 +141,11 @@ export class SceneView {
   private readonly glowMesh: THREE.InstancedMesh;
   private glows: GlowEntry[] = [];
   private readonly warnings: THREE.Sprite[] = [];
+  /** Felaket görselleri: yangın alevleri ve ışığı, su baskınında oda zeminini kaplayan su. */
+  private readonly fireGroup = new THREE.Group();
+  private readonly fireCones: THREE.Mesh[] = [];
+  private readonly fireLight = new THREE.PointLight(0xff6a1f, 0, 9, 1.6);
+  private floodMesh: THREE.Mesh | null = null;
   private warningTargets: { x: number; y: number; z: number }[] = [];
 
   private readonly heatMesh: THREE.Mesh;
@@ -461,6 +466,28 @@ export class SceneView {
     this.cursorTile.renderOrder = 13;
     this.scene.add(this.cursorTile);
     this.extraDisposables.push(tileGeo, tileMat);
+
+    // Felaket görselleri
+    const coneGeo = new THREE.ConeGeometry(0.5, 1, 10, 1, true);
+    coneGeo.translate(0, 0.5, 0);
+    this.extraDisposables.push(coneGeo);
+    [0xff5a1f, 0xff9a2e, 0xffd24a].forEach((color, i) => {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.82 - i * 0.12, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      const cone = new THREE.Mesh(coneGeo, mat);
+      cone.renderOrder = 9;
+      this.fireCones.push(cone);
+      this.fireGroup.add(cone);
+      this.extraDisposables.push(mat);
+    });
+    this.fireGroup.add(this.fireLight);
+    this.fireGroup.visible = false;
+    this.scene.add(this.fireGroup);
+    const floodMat = new THREE.MeshBasicMaterial({ color: 0x3fa8f0, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false });
+    this.floodMesh = new THREE.Mesh(flatGeo, floodMat);
+    this.floodMesh.visible = false;
+    this.floodMesh.renderOrder = 4;
+    this.scene.add(this.floodMesh);
+    this.extraDisposables.push(floodMat);
 
     this.bindEvents();
     this.applyQuality();
@@ -1106,6 +1133,8 @@ export class SceneView {
       } else if (def.kind === 'pdu' && snap.power.factor < 0.999 && !snap.power.outage) {
         color = COLORS.red;
       }
+      // Felaketten etkilenen nesneler: yanan nesne ve devre dışı kalan cihazlar.
+      if (snap.offlineIds.includes(obj.id) || (snap.hazard && !snap.hazard.mitigated && snap.hazard.objectId === obj.id)) color = COLORS.red;
       if (color === null) continue;
       const sprite = this.warnings[w];
       if (!sprite) break;
@@ -1120,6 +1149,31 @@ export class SceneView {
     for (let i = w; i < this.warnings.length; i++) {
       const s = this.warnings[i];
       if (s) s.visible = false;
+    }
+
+    // Felaket görselleri: alevler yanan nesnenin üstünde, su baskın altındaki odanın zemininde.
+    const hazard = snap.hazard;
+    const burning = hazard && hazard.kind === 'yangin' && !hazard.mitigated ? state.objects.find((o) => o.id === hazard.objectId) : undefined;
+    this.fireGroup.visible = !!burning;
+    if (burning) {
+      const b = objectBounds(burning);
+      const width = Math.max(0.6, Math.min(b.max.x - b.min.x, b.max.z - b.min.z));
+      this.fireGroup.position.set((b.min.x + b.max.x) / 2, 0, (b.min.z + b.max.z) / 2);
+      this.fireCones.forEach((cone, i) => {
+        cone.userData.w = width * (1.05 - i * 0.24);
+        cone.userData.h = (b.max.y - b.min.y) * (1.25 - i * 0.2) + 0.5;
+      });
+      this.fireLight.position.set(0, b.max.y + 0.4, 0);
+    }
+    const flooded = hazard && hazard.kind === 'su' && !hazard.mitigated ? ROOMS.find((r) => r.id === hazard.roomId) : undefined;
+    if (this.floodMesh) {
+      this.floodMesh.visible = !!flooded;
+      if (flooded) {
+        const a = cellCenter(flooded.x0, flooded.z0);
+        const c = cellCenter(flooded.x1, flooded.z1);
+        this.floodMesh.position.set((a.x + c.x) / 2, 0.1, (a.z + c.z) / 2);
+        this.floodMesh.scale.set(flooded.x1 - flooded.x0 + 1, 1, flooded.z1 - flooded.z0 + 1);
+      }
     }
 
     for (const fan of this.fans) {
@@ -1341,6 +1395,21 @@ export class SceneView {
       this.room.barMaterial.color.set(0xe6f0ff).multiplyScalar(0.12 + 0.88 * this.lightLevel);
     }
     const t = this.reducedMotion ? 0 : this.time;
+
+    // Alevler titreşir, su hafifçe dalgalanır.
+    if (this.fireGroup.visible) {
+      this.fireCones.forEach((cone, i) => {
+        const flick = 1 + 0.16 * Math.sin(t * (9 + i * 3.1) + i * 1.7) + 0.08 * Math.sin(t * 23 + i);
+        const w = (cone.userData.w as number | undefined) ?? 0.8;
+        const h = (cone.userData.h as number | undefined) ?? 1.6;
+        cone.scale.set(w * (1 + 0.06 * Math.sin(t * 13 + i * 2)), h * flick, w * (1 + 0.06 * Math.cos(t * 11 + i)));
+        cone.rotation.y = t * (0.9 + i * 0.4);
+      });
+      this.fireLight.intensity = 46 + 14 * Math.sin(t * 17) + 8 * Math.sin(t * 31);
+    } else if (this.fireLight.intensity !== 0) {
+      this.fireLight.intensity = 0;
+    }
+    if (this.floodMesh?.visible) (this.floodMesh.material as THREE.MeshBasicMaterial).opacity = 0.52 + 0.08 * Math.sin(t * 1.7);
 
     // LED renkleri
     if (snap && this.leds.length > 0) {

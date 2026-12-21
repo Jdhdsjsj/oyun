@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
-import { CONFIG } from '../sim/config';
+import { CONFIG, CUSTOMER_RULES } from '../sim/config';
+import { contactOf, reputationTier } from '../sim/customers';
 import { refreshOffersBlocker } from '../sim/actions';
 import { previewService, RESOURCE_KEYS, RESOURCE_LABEL, RESOURCE_UNIT } from '../sim/capacity';
 import { PROFILES, unmetServiceText, slaInfo } from '../sim/contracts';
@@ -7,7 +8,7 @@ import type { Snapshot } from '../sim/engine';
 import { duration, money, num, percent } from '../sim/format';
 import type { ContractOffer, GameState } from '../sim/types';
 import { Meter, Modal, type Tone } from './common';
-import { IconCheck, IconWarn } from './icons';
+import { IconCheck, IconStar, IconWarn } from './icons';
 import type { UiActions } from './types';
 
 interface Props {
@@ -29,8 +30,10 @@ function OfferCard({ offer, state, snap, actions }: { offer: ContractOffer; stat
         <div>
           <h4>{offer.customer}</h4>
           <p className="offer-blurb">{offer.blurb}</p>
+          <p className="active-contact">Muhatap: {contactOf(offer.customer).person}, {contactOf(offer.customer).role}</p>
         </div>
         <span className="chips">
+          {offer.loyal && <span className="chip tone-good" data-loyal title="Daha önce iki işini memnun bitirdiğin müşteri: bu teklifte daha çok ödüyor."><IconStar /> Sadık müşteri</span>}
           <span className="chip tone-accent" title={profile.hint}>{profile.label}</span>
           <span className="chip" title={slaInfo(offer.sla).text}>Güvenilirlik {slaInfo(offer.sla).label}</span>
         </span>
@@ -65,7 +68,7 @@ function OfferCard({ offer, state, snap, actions }: { offer: ContractOffer; stat
         <div><dt>Toplam</dt><dd>{money(offer.dailyIncome * offer.durationDays)}</dd></div>
         <div><dt>Teklif süresi</dt><dd>{daysLeft <= 1 ? 'Bugün bitiyor' : `${daysLeft} gün`}</dd></div>
       </dl>
-      <p className="offer-risk">{unmetServiceText(offer)}</p>
+      <p className="offer-risk">{unmetServiceText(offer)} Hizmet imzadan sonra {CUSTOMER_RULES.startGraceHours} saat içinde tam başlamazsa geciken her saat için gecikme cezası, günün ortalaması sözün altında kalırsa SLA cezası kesilir.</p>
 
       {fits ? (
         <button type="button" className="btn btn-primary btn-block" onClick={() => actions.acceptOffer(offer.id)} data-accept>
@@ -152,6 +155,7 @@ export function ContractsModal({ state, snap, actions, onClose }: Props): ReactE
   const blocker = refreshOffersBlocker(state);
   return (
     <Modal title="Müşteri sözleşmeleri" onClose={onClose} size="lg">
+      <p className="note" data-rep-line>İtibar: <strong>{reputationTier(state.reputation).label}</strong> (%{Math.round(state.reputation)}). {reputationTier(state.reputation).hint} Müşteri mesajları ve şikâyetler için <button type="button" className="linkish" onClick={() => actions.open('inbox')}>Mesajlar</button> penceresine bak.</p>
       <MissionSection state={state} snap={snap} actions={actions} />
       <section aria-label="Aktif sözleşmeler" className="contracts-active">
         <h3>Aktif sözleşmeler <span className="count">{state.contracts.length}</span></h3>
@@ -164,7 +168,12 @@ export function ContractsModal({ state, snap, actions, onClose }: Props): ReactE
               return (
                 <li key={c.id} className="active">
                   <div className="active-main">
-                    <strong>{c.customer}</strong>
+                    <strong>{c.customer}{c.started === false && (
+                      <span className={`chip tone-${c.lateTicks > 0 ? 'danger' : 'warn'}`} data-start-state={c.lateTicks > 0 ? 'late' : 'grace'}>
+                        {c.lateTicks > 0 ? `Gecikti: ${num((c.lateTicks * CONFIG.time.tickMinutes) / 60, 1)} sa` : `Devreye alınıyor: ${duration(Math.max(0, c.startMinute + CUSTOMER_RULES.startGraceHours * 60 - state.minute))} kaldı`}
+                      </span>
+                    )}</strong>
+                    <span className="active-contact">{contactOf(c.customer).person}, {contactOf(c.customer).role}</span>
                     <span className="active-req">{PROFILES[c.profile]?.label ?? ''} · {RESOURCE_KEYS.filter((k) => c.req[k] > 0).map((k) => `${num(c.req[k], k === 'storage' ? 1 : 0)} ${RESOURCE_UNIT[k]}`).join(' · ')} · hizmet {percent(snap.contractService[c.id] ?? 1)}</span>
                   </div>
                   <div className="active-num"><span>Gelir</span><strong>{money(c.dailyIncome * (snap.contractService[c.id] ?? 1))}/gün</strong></div>

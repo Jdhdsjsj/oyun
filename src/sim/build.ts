@@ -5,16 +5,17 @@
  *   2) Bellek türü anakartın desteklediği türde olmalı; modül sayısı yuva sayısını aşmamalı.
  *   3) Disk ve hızlandırıcı sayısı kasanın yuvalarına sığmalı.
  *   4) Güç kaynağı, toplam yükün %10 fazlasını karşılamalı.
+ * Montaj: anakart, işlemci ve güç kaynağı kasaya elle takılır, kablolar tek tek bağlanır (aşağıda).
  */
 import {
-  findBoard, findChassis, findCooling, findCpu, findDrive, findGpu, findPsu, findRam, partName, PLATFORM_POWER_KW,
-  SOCKET_LABEL, type BuildParts, type TemplateDef,
+  findBoard, findChassis, findCooling, findCpu, findDrive, findGpu, findPsu, findRam, partName, PLATFORM_POWER_KW, PSUS,
+  SOCKET_LABEL, type BuildParts, type PsuPart, type TemplateDef,
 } from './catalog';
 import { safe } from './num';
 import type { ServerSpec } from './types';
 
 export interface BuildIssue {
-  part: 'chassis' | 'board' | 'cpu' | 'ram' | 'drive' | 'gpu' | 'psu' | 'cooling';
+  part: 'chassis' | 'board' | 'cpu' | 'ram' | 'drive' | 'gpu' | 'psu' | 'cooling' | 'cable';
   text: string;
 }
 
@@ -105,6 +106,17 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
   return { ok: issues.length === 0, issues, spec, loadKw };
 }
 
+/**
+ * Sistemi (%10 payla) taşıyan en ucuz güç kaynağı; hiçbiri yetmiyorsa null.
+ * `redundant`: yalnızca yedekli kaynaklar arasından seç.
+ */
+export function suggestPsu(build: BuildParts, redundant = false): PsuPart | null {
+  const need = evaluateBuild(build, '').loadKw * PSU_HEADROOM;
+  const enough = PSUS.filter((psu) => psu.capacityKw + 1e-9 >= need && (!redundant || psu.redundant));
+  enough.sort((a, b) => a.price - b.price || a.capacityKw - b.capacityKw);
+  return enough[0] ?? null;
+}
+
 export function specFromTemplate(def: TemplateDef): ServerSpec {
   return evaluateBuild(def.build, def.name).spec;
 }
@@ -120,4 +132,93 @@ export const LEGACY_SPECS: Record<string, ServerSpec> = {
 /** Boş bir yapılandırma: yapılandırıcının başlangıç durumu. */
 export function defaultBuild(): BuildParts {
   return { chassis: 'c1u', board: 'b_in4', cpu: 'cpu_in8', ram: 'ram4_16', ramCount: 2, drive: 'ssd1', driveCount: 1, gpu: null, gpuCount: 0, psu: 'psu045', cooling: null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Montaj: parçalar seçildikten sonra kasaya elle takılır, kablolar tek tek bağlanır.
+// ---------------------------------------------------------------------------------------------
+
+export const CABLE_IDS = ['mb', 'cpu', 'drive', 'gpu'] as const;
+export type CableId = (typeof CABLE_IDS)[number];
+export type MountId = 'board' | 'cpu' | 'psu';
+
+export const CABLE_LABEL: Record<CableId, string> = {
+  mb: 'Anakart güç kablosu',
+  cpu: 'İşlemci güç kablosu',
+  drive: 'Disk kablosu',
+  gpu: 'Ekran kartı güç kablosu',
+};
+
+export const MOUNT_LABEL: Record<MountId, string> = { board: 'Anakart', cpu: 'İşlemci', psu: 'Güç kaynağı' };
+
+/** Kasadaki montajın durumu: hangi ana parçalar takılı, hangi kablolar bağlı. */
+export interface Assembly {
+  board: boolean;
+  cpu: boolean;
+  psu: boolean;
+  cables: CableId[];
+}
+
+export type AssemblyResult = { ok: true; assembly: Assembly } | { ok: false; reason: string };
+
+/** Bu yapılandırmanın çalışması için bağlanması gereken kablolar. */
+export function requiredCables(build: BuildParts): CableId[] {
+  const hasGpu = build.gpu !== null && build.gpuCount > 0;
+  return CABLE_IDS.filter((id) => id !== 'gpu' || hasGpu);
+}
+
+export function emptyAssembly(): Assembly {
+  return { board: false, cpu: false, psu: false, cables: [] };
+}
+
+export function fullAssembly(build: BuildParts): Assembly {
+  return { board: true, cpu: true, psu: true, cables: requiredCables(build) };
+}
+
+/** Yapılandırma değişince artık gerekmeyen kabloları düşürür. */
+export function syncAssembly(build: BuildParts, assembly: Assembly): Assembly {
+  const need = requiredCables(build);
+  const cables = assembly.cables.filter((id) => need.includes(id));
+  return cables.length === assembly.cables.length ? assembly : { ...assembly, cables };
+}
+
+/** Montajda eksik kalan adımlar; boşsa sunucu rafa takılmaya hazırdır. */
+export function assemblyIssues(build: BuildParts, assembly: Assembly): BuildIssue[] {
+  const issues: BuildIssue[] = [];
+  if (!assembly.board) issues.push({ part: 'board', text: 'Anakart takılı değil.' });
+  if (!assembly.cpu) issues.push({ part: 'cpu', text: 'İşlemci takılı değil.' });
+  if (!assembly.psu) issues.push({ part: 'psu', text: 'Güç kaynağı takılı değil.' });
+  for (const id of requiredCables(build)) {
+    if (!assembly.cables.includes(id)) issues.push({ part: 'cable', text: `${CABLE_LABEL[id]} bağlı değil.` });
+  }
+  return issues;
+}
+
+const without = (cables: readonly CableId[], ...drop: CableId[]): CableId[] => cables.filter((id) => !drop.includes(id));
+
+/** Anakartı, işlemciyi ya da güç kaynağını takar; takılıysa söker. Sökülen parçaya bağlı kablolar ayrılır. */
+export function toggleMount(_build: BuildParts, assembly: Assembly, part: MountId): AssemblyResult {
+  if (part === 'board') {
+    if (!assembly.board) return { ok: true, assembly: { ...assembly, board: true } };
+    if (assembly.cpu) return { ok: false, reason: 'Önce işlemciyi sök, sonra anakartı çıkar.' };
+    return { ok: true, assembly: { ...assembly, board: false, cables: without(assembly.cables, 'mb', 'cpu') } };
+  }
+  if (part === 'cpu') {
+    if (assembly.cpu) return { ok: true, assembly: { ...assembly, cpu: false, cables: without(assembly.cables, 'cpu') } };
+    if (!assembly.board) return { ok: false, reason: 'Önce anakartı tak: işlemci anakarta oturur.' };
+    return { ok: true, assembly: { ...assembly, cpu: true } };
+  }
+  if (assembly.psu) return { ok: true, assembly: { ...assembly, psu: false, cables: [] } };
+  return { ok: true, assembly: { ...assembly, psu: true } };
+}
+
+/** Bir kabloyu bağlar; bağlıysa ayırır. Kablo güç kaynağından çıkar, hedef parça da takılı olmalıdır. */
+export function toggleCable(build: BuildParts, assembly: Assembly, id: CableId): AssemblyResult {
+  if (assembly.cables.includes(id)) return { ok: true, assembly: { ...assembly, cables: without(assembly.cables, id) } };
+  if (!requiredCables(build).includes(id)) return { ok: false, reason: 'Bu sunucuda ekran kartı yok; bu kablo gerekmiyor.' };
+  if (!assembly.psu) return { ok: false, reason: 'Önce güç kaynağını tak: kablolar güç kaynağından çıkar.' };
+  if (id === 'mb' && !assembly.board) return { ok: false, reason: 'Önce anakartı tak.' };
+  if (id === 'cpu' && !assembly.cpu) return { ok: false, reason: 'Önce işlemciyi tak.' };
+  const cables = CABLE_IDS.filter((c) => c === id || assembly.cables.includes(c));
+  return { ok: true, assembly: { ...assembly, cables } };
 }

@@ -2,7 +2,7 @@
 import { useState, type ReactElement } from 'react';
 import { ISP_PLANS, objectDisplayName } from '../sim/catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS, companyHex } from '../sim/company';
-import { CONFIG, OBJECTS, ROOMS, STAFF, STAFF_ROLES } from '../sim/config';
+import { CONFIG, OBJECTS, ROOMS } from '../sim/config';
 import { usedSlots } from '../sim/capacity';
 import { dayOf, objectLabel, type Snapshot } from '../sim/engine';
 import { PART_EFFECT, PART_KINDS, PART_LABEL, incidentText, readingFlags, replaceCost, serverReadings } from '../sim/faults';
@@ -12,6 +12,7 @@ import { IconCheck, IconPower, IconSnow, IconWarn, IconWrench } from './icons';
 import { Meter, Modal, Row } from './common';
 import { templateRows } from './Servers';
 import type { UiActions } from './types';
+import { CrewList, SecuritySection } from './Extras';
 
 interface Props { state: GameState; snap: Snapshot; actions: UiActions; onClose: () => void }
 
@@ -333,27 +334,9 @@ export function FacilityModal({ state, snap, actions, onClose }: Props): ReactEl
         })}
       </ul>
       <h3 className="sub">Ekip</h3>
-      <p className="note">Çalışanlar isteğe bağlıdır: işe alırsan o işi senin yerine yapar ve her gün maaş alır. İstediğin an çıkarabilirsin. Her çalışana operasyon odasında bir Çalışma Masası gerekir (masa {state.objects.filter((o) => o.type === 'desk').length}, ekip {state.staff.length}).{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''}</p>
-      <ul className="plans staff">
-        {STAFF_ROLES.map((role) => {
-          const def = STAFF[role];
-          const hired = state.staff.includes(role);
-          return (
-            <li key={role} className={`plan${hired ? ' is-current' : ''}`} data-staff={role}>
-              <div>
-                <strong>{def.name}</strong>
-                <span>{def.desc}</span>
-                <span>Maaş günde {money(def.wage)} · işe alım {money(def.hireFee)}</span>
-              </div>
-              {hired ? (
-                <button type="button" className="btn btn-xs" data-fire={role} onClick={() => actions.fireStaff(role)}>İşten çıkar</button>
-              ) : (
-                <button type="button" className="btn btn-xs btn-primary" data-hire={role} onClick={() => actions.hireStaff(role)}>İşe al</button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <CrewList state={state} snap={snap} actions={actions} />
+      <h3 className="sub">Güvenlik ve felaketler</h3>
+      <SecuritySection state={state} snap={snap} actions={actions} />
       <h3 className="sub">Raflar ve toplu işlemler</h3>
       <div className="bulk">
         <label htmlFor="bulk-tpl">Toplu kurulum şablonu</label>

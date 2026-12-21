@@ -109,3 +109,24 @@ export const IconHelp = (p: P): ReactElement => (
 export const IconSnow = (p: P): ReactElement => (
   <Svg {...p}><path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9" /><path d="M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500" /></Svg>
 );
+export const IconFlask = (p: P): ReactElement => (
+  <Svg {...p}><path d="M9.5 3h5M10.5 3v6l-5 9.5a1.6 1.6 0 0 0 1.4 2.5h10.2a1.6 1.6 0 0 0 1.4-2.500L13.500 9V3" /><path d="M8 15h8" /></Svg>
+);
+export const IconMail = (p: P): ReactElement => (
+  <Svg {...p}><rect x="3" y="5.500" width="18" height="13" rx="1.800" /><path d="M3.500 7.500 12 13.500l8.500-6" /></Svg>
+);
+export const IconShield = (p: P): ReactElement => (
+  <Svg {...p}><path d="M12 3 5 5.800v5.700c0 4.300 2.900 7.700 7 9 4.100-1.300 7-4.700 7-9V5.800Z" /><path d="m9 12 2.200 2.200L15.200 10" /></Svg>
+);
+export const IconFlame = (p: P): ReactElement => (
+  <Svg {...p}><path d="M12 21c-3.600 0-6-2.500-6-5.800 0-2.600 1.600-4.300 3-6 .400 1.500 1.100 2.300 2 2.800-.300-3.400 1-6.200 3.500-8.500-.200 3 1.100 4.800 2.300 6.500 1 1.400 1.700 2.900 1.700 4.800 0 3.500-2.700 6.200-6.500 6.200Z" /></Svg>
+);
+export const IconDrop = (p: P): ReactElement => (
+  <Svg {...p}><path d="M12 3c3 3.800 6 7 6 10.700a6 6 0 0 1-12 0C6 10 9 6.800 12 3Z" /></Svg>
+);
+export const IconStar = (p: P): ReactElement => (
+  <Svg {...p}><path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1.100 5.900L12 16.900l-5.300 2.800 1.100-5.900L3.500 9.700l5.900-.800Z" /></Svg>
+);
+export const IconUsers = (p: P): ReactElement => (
+  <Svg {...p}><circle cx="9" cy="8.500" r="3" /><path d="M3.500 19c.400-3 2.600-5 5.500-5s5.100 2 5.500 5" /><path d="M16 6.200a2.800 2.800 0 0 1 0 5.300M17.500 14.300c1.700.700 2.800 2.300 3 4.700" /></Svg>
+);

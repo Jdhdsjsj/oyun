@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { clock, money } from '../sim/format';
 import { dayOf, minuteOfDay } from '../sim/engine';
 import type { GameState } from '../sim/types';
-import { SLOT_LABEL, type Slot, type SlotRead, storageLocation } from '../game/storage';
+import { SLOT_LABEL, THEMES, type Slot, type SlotRead, type ThemeId, storageLocation } from '../game/storage';
 import type { Quality } from '../three/SceneView';
 import { Key, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
 import { IconHelp, IconLoad, IconPlus, IconSave, IconTrash, IconWarn } from './icons';
@@ -72,6 +72,8 @@ interface Props {
   onShowTutorial: () => void;
   onQuality: (q: Quality) => void;
   onClose: () => void;
+  theme: ThemeId;
+  onTheme: (theme: ThemeId) => void;
 }
 
 const QUALITY: { id: Quality; label: string; hint: string }[] = [
@@ -96,7 +98,7 @@ function FrameRate({ getFrameMs }: { getFrameMs: () => number | null }): ReactEl
   );
 }
 
-export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose }: Props): ReactElement {
+export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -131,6 +133,19 @@ export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, o
         <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Ortam sesi (sunucu uğultusu, kesintide sessizlik, jeneratör)</label>
       </section>
 
+      <section aria-label="Arayüz teması">
+        <h3>Arayüz teması</h3>
+        <div className="theme-picks" role="radiogroup" aria-label="Arayüz teması">
+          {THEMES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} className={`theme-pick${theme === t.id ? ' is-on' : ''}`} data-theme-pick={t.id} title={t.hint} onClick={() => onTheme(t.id)}>
+              <span className="theme-swatch" style={{ background: t.swatch[0], borderColor: t.swatch[1] }}><i style={{ background: t.swatch[1] }} /></span>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="note">{THEMES.find((t) => t.id === theme)?.hint} Tema yalnızca pencereleri ve panelleri değiştirir; 3D sahne aynı kalır.</p>
+      </section>
+
       <section aria-label="Grafik kalitesi">
         <h3>Grafik kalitesi</h3>
         <div className="segmented" role="radiogroup" aria-label="Grafik kalitesi">
@@ -154,6 +169,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onLoad, onDelete, o
           <div><dt><Key>Delete</Key></dt><dd>Seçili nesneyi kaldır</dd></div>
           <div><dt><Key>G</Key> <Key>H</Key></dt><dd>Izgara / ısı haritası</dd></div>
           <div><dt><Key>C</Key> <Key>F</Key> <Key>M</Key></dt><dd>Sözleşmeler / finans / menü</dd></div>
+          <div><dt><Key>T</Key> <Key>N</Key> <Key>A</Key> <Key>P</Key></dt><dd>Tesis ve ekip / ağ / araştırma / müşteri mesajları</dd></div>
           <div><dt><Key>←↑↓→</Key> <Key>Enter</Key></dt><dd>3D görünüm odaktayken kare seç, yerleştir</dd></div>
           <div><dt><Key>W A S D</Key> <Key>Q E</Key> <Key>+ −</Key></dt><dd>Kamerayı kaydır, döndür, yakınlaştır</dd></div>
         </dl>

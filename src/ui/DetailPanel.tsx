@@ -335,6 +335,12 @@ export function DetailPanel({ state, snap, selected, actions }: Props): ReactEle
         {(def.kind === 'ups' || def.kind === 'generator') && <BackupDetail state={state} snap={snap} obj={selected} />}
         {def.kind === 'desk' && <p className="note">Bir çalışan için çalışma yeri. Ekipte {state.staff.length} kişi, tesiste {state.objects.filter((o) => o.type === 'desk').length} masa var. Çalışanları Tesis yönetimi penceresinden (T) işe alırsın.</p>}
         {def.kind === 'decor' && <p className="note">Dekoratif kablo kanalı. Oynanışı etkilemez; düzenini güzelleştirir.</p>}
+        {(def.kind === 'suppression' || def.kind === 'pump' || def.kind === 'camera' || def.kind === 'firewall') && (
+          <p className="note" data-security-note>{def.desc} Hangi odanın neye karşı korunduğunu Tesis yönetimi penceresindeki (T) Güvenlik tablosunda görürsün.</p>
+        )}
+        {snap.offlineIds.includes(selected.id) && (
+          <p className="callout tone-danger" data-offline><IconWarn /><span>Bu cihaz felaket yüzünden şu an devre dışı; felaket bitince yeniden çalışır.</span></p>
+        )}
         <div className="panel-foot">
           <button type="button" className="btn btn-block" onClick={() => actions.startMove(selected.id)} data-move title="Nesneyi içindekilerle birlikte başka bir kareye taşır. Ücretsizdir.">
             <IconRotate /> Taşı

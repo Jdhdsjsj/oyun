@@ -81,9 +81,16 @@ export const GPUS: readonly GpuPart[] = [
 export const PSUS: readonly PsuPart[] = [
   { id: 'psu045', name: { real: '450 W güç kaynağı', fict: '450 W güç kaynağı' }, price: 90, capacityKw: 0.45, efficiency: 0.9, redundant: false, note: 'Küçük sistemler için.' },
   { id: 'psu08', name: { real: '800 W güç kaynağı', fict: '800 W güç kaynağı' }, price: 160, capacityKw: 0.8, efficiency: 0.92, redundant: false, note: 'Orta sistemler için.' },
+  { id: 'psu12', name: { real: '1200 W güç kaynağı', fict: '1200 W güç kaynağı' }, price: 240, capacityKw: 1.2, efficiency: 0.93, redundant: false, note: 'Tek hızlandırıcılı sistemler için.' },
   { id: 'psu16', name: { real: '1600 W güç kaynağı', fict: '1600 W güç kaynağı' }, price: 330, capacityKw: 1.6, efficiency: 0.94, redundant: false, note: 'Yoğun sistemler için.' },
+  { id: 'psu20t', name: { real: '2000 W titanyum güç kaynağı', fict: '2000 W titanyum güç kaynağı' }, price: 560, capacityKw: 2, efficiency: 0.96, redundant: false, note: 'En verimlisi: prizden daha az çeker, daha az ısınır.' },
+  { id: 'psu32', name: { real: '3200 W güç kaynağı', fict: '3200 W güç kaynağı' }, price: 620, capacityKw: 3.2, efficiency: 0.94, redundant: false, note: 'İki-üç büyük hızlandırıcı için.' },
+  { id: 'psu48', name: { real: '4800 W güç kaynağı', fict: '4800 W güç kaynağı' }, price: 980, capacityKw: 4.8, efficiency: 0.95, redundant: false, note: 'Dört büyük hızlandırıcılı sistemler için.' },
   { id: 'psu08r', name: { real: '800 W yedekli güç kaynağı (1+1)', fict: '800 W yedekli güç kaynağı (1+1)' }, price: 300, capacityKw: 0.8, efficiency: 0.92, redundant: true, note: 'Biri arızalanırsa sunucu çalışmaya devam eder.' },
+  { id: 'psu16r', name: { real: '1600 W yedekli güç kaynağı (1+1)', fict: '1600 W yedekli güç kaynağı (1+1)' }, price: 480, capacityKw: 1.6, efficiency: 0.94, redundant: true, note: 'Yoğun sistemler için; arızaya dayanıklı.' },
   { id: 'psu24r', name: { real: '2400 W yedekli güç kaynağı (1+1)', fict: '2400 W yedekli güç kaynağı (1+1)' }, price: 640, capacityKw: 2.4, efficiency: 0.94, redundant: true, note: 'GPU sistemleri için; arızaya dayanıklı.' },
+  { id: 'psu32r', name: { real: '3200 W yedekli güç kaynağı (1+1)', fict: '3200 W yedekli güç kaynağı (1+1)' }, price: 920, capacityKw: 3.2, efficiency: 0.94, redundant: true, note: 'Çok hızlandırıcılı sistemler için; arızaya dayanıklı.' },
+  { id: 'psu48r', name: { real: '4800 W yedekli güç kaynağı (2+2)', fict: '4800 W yedekli güç kaynağı (2+2)' }, price: 1450, capacityKw: 4.8, efficiency: 0.95, redundant: true, note: 'En büyük GPU sistemleri için; arızaya dayanıklı.' },
 ];
 
 export const COOLINGS: readonly CoolingPart[] = [

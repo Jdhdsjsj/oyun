@@ -220,6 +220,65 @@ function deskParts(): PartSpec[] {
   ];
 }
 
+/** Yangın söndürme sistemi: iki gaz tüpü, toplayıcı boru ve kumanda kutusu. */
+function suppressionParts(): PartSpec[] {
+  const red = 0xc8362e;
+  return [
+    { geo: 'box', mat: 'frameDark', size: [0.8, 0.05, 0.56], pos: [0, 0.025, 0] },
+    { geo: 'cyl', mat: 'coolerBody', size: [0.26, 1.24, 0.26], pos: [-0.2, 0.67, -0.04], color: red },
+    { geo: 'cyl', mat: 'coolerBody', size: [0.26, 1.24, 0.26], pos: [0.2, 0.67, -0.04], color: red },
+    { geo: 'cyl', mat: 'frame', size: [0.1, 0.14, 0.1], pos: [-0.2, 1.36, -0.04] },
+    { geo: 'cyl', mat: 'frame', size: [0.1, 0.14, 0.1], pos: [0.2, 1.36, -0.04] },
+    { geo: 'cyl', mat: 'frame', size: [0.06, 0.62, 0.06], pos: [0, 1.46, -0.04], rot: [0, 0, Math.PI / 2] },
+    { geo: 'cyl', mat: 'frame', size: [0.06, 0.26, 0.06], pos: [0, 1.58, -0.04] },
+    { geo: 'box', mat: 'frameDark', size: [0.3, 0.22, 0.08], pos: [0, 0.62, 0.2] },
+    { geo: 'box', mat: 'glow', size: [0.2, 0.05, 0.012], pos: [0, 0.66, 0.245], color: COLORS.amber },
+    { geo: 'box', mat: 'frame', size: [0.7, 0.03, 0.03], pos: [0, 0.34, 0.12] },
+  ];
+}
+
+/** Güvenlik kamerası: direk üstünde, aşağı bakan gövde. */
+function cameraParts(): PartSpec[] {
+  return [
+    { geo: 'cyl', mat: 'frameDark', size: [0.3, 0.05, 0.3], pos: [0, 0.025, 0] },
+    { geo: 'cyl', mat: 'frame', size: [0.07, 2.05, 0.07], pos: [0, 1.05, 0] },
+    { geo: 'box', mat: 'frame', size: [0.06, 0.06, 0.3], pos: [0, 2.08, 0.12] },
+    { geo: 'box', mat: 'bezel', size: [0.2, 0.16, 0.36], pos: [0, 2.02, 0.3], rot: [0.42, 0, 0], color: 0xdfe6f0 },
+    { geo: 'cyl', mat: 'interior', size: [0.12, 0.05, 0.12], pos: [0, 1.94, 0.47], rot: [Math.PI / 2 + 0.42, 0, 0] },
+    { geo: 'box', mat: 'glow', size: [0.04, 0.04, 0.012], pos: [0.07, 2.06, 0.44], rot: [0.42, 0, 0], color: COLORS.red },
+  ];
+}
+
+/** Su sensörü ve tahliye pompası: alçak gövde, motor ve tahliye borusu. */
+function pumpParts(): PartSpec[] {
+  const side: [number, number, number] = [0, 0, Math.PI / 2];
+  return [
+    { geo: 'box', mat: 'frameDark', size: [0.7, 0.06, 0.6], pos: [0, 0.03, 0] },
+    { geo: 'box', mat: 'coolerBody', size: [0.5, 0.34, 0.4], pos: [-0.06, 0.23, 0], color: 0x2f6f9f },
+    { geo: 'cyl', mat: 'frame', size: [0.26, 0.3, 0.26], pos: [-0.06, 0.52, 0] },
+    { geo: 'cyl', mat: 'frameDark', size: [0.12, 0.34, 0.12], pos: [0.27, 0.24, 0], rot: side },
+    { geo: 'cyl', mat: 'frameDark', size: [0.12, 0.5, 0.12], pos: [0.34, 0.44, 0] },
+    { geo: 'cyl', mat: 'glow', size: [0.16, 0.03, 0.16], pos: [-0.24, 0.075, 0.2], color: COLORS.blue },
+    { geo: 'box', mat: 'glow', size: [0.14, 0.04, 0.012], pos: [-0.06, 0.3, 0.206], color: COLORS.turquoise },
+  ];
+}
+
+/** Güvenlik duvarı: koyu kabin, kırmızı ön panel ve durum ışıkları. */
+function firewallParts(): PartSpec[] {
+  const { w, d, h } = dims('firewall');
+  const bw = w - 0.2;
+  const bd = d - 0.24;
+  return [
+    { geo: 'box', mat: 'frameDark', size: [bw + 0.04, 0.06, bd + 0.04], pos: [0, 0.03, 0] },
+    { geo: 'box', mat: 'pduBody', size: [bw, h - 0.06, bd], pos: [0, 0.06 + (h - 0.06) / 2, 0] },
+    { geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, h - 0.2, bd / 2 + 0.004], color: 0x8f2f2a },
+    { geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, h - 0.46, bd / 2 + 0.004], color: 0x1f2838 },
+    { geo: 'box', mat: 'grille', size: [bw - 0.08, 0.26, 0.02], pos: [0, 0.26, bd / 2 + 0.004] },
+    { geo: 'box', mat: 'glow', size: [bw - 0.12, 0.022, 0.012], pos: [0, h - 0.33, bd / 2 + 0.012], color: COLORS.amber },
+    { geo: 'box', mat: 'frame', size: [bw, 0.03, bd], pos: [0, h - 0.015, 0] },
+  ];
+}
+
 const CACHE = new Map<ObjectTypeId, PartSpec[]>();
 
 /** Nesne türünün sabit (sunucular hariç) parçaları. */
@@ -234,6 +293,10 @@ export function objectParts(type: ObjectTypeId): readonly PartSpec[] {
     else if (type === 'ups') parts = upsParts();
     else if (type === 'gen') parts = generatorParts();
     else if (type === 'desk') parts = deskParts();
+    else if (type === 'fire_sup') parts = suppressionParts();
+    else if (type === 'camera') parts = cameraParts();
+    else if (type === 'pump') parts = pumpParts();
+    else if (type === 'firewall') parts = firewallParts();
     else parts = cableParts();
     CACHE.set(type, parts);
   }
@@ -326,5 +389,11 @@ export function statusLeds(type: ObjectTypeId): readonly LedSpec[] {
     const { d } = dims('gen');
     return [{ pos: [0.38, 1.04, (d - 0.16) / 2 - 0.008], size: [0.08, 0.05, 0.012] }, { pos: [0.6, 1.04, (d - 0.16) / 2 - 0.008], size: [0.08, 0.05, 0.012] }];
   }
+  if (type === 'firewall') {
+    const { w, d, h } = dims('firewall');
+    return [0, 1, 2, 3, 4].map((i) => ({ pos: [-(w - 0.44) / 2 + (i * (w - 0.44)) / 4, h - 0.2, (d - 0.24) / 2 + 0.018] as const, size: [0.035, 0.03, 0.012] as const }));
+  }
+  if (type === 'fire_sup') return [{ pos: [0.09, 0.58, 0.245], size: [0.04, 0.04, 0.012] }];
+  if (type === 'pump') return [{ pos: [0.08, 0.3, 0.206], size: [0.04, 0.04, 0.012] }];
   return [];
 }

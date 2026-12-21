@@ -10,7 +10,7 @@ export interface Placement {
   moveId?: number;
 }
 
-export type ModalKind = 'contracts' | 'finance' | 'menu' | 'log' | 'builder' | 'network' | 'faults' | 'company' | 'facility' | null;
+export type ModalKind = 'contracts' | 'finance' | 'menu' | 'log' | 'builder' | 'network' | 'faults' | 'company' | 'facility' | 'research' | 'inbox' | null;
 
 /** Panellerin çağırdığı eylemler. Hepsi App içinde tanımlanır; paneller durumu doğrudan değiştirmez. */
 export interface UiActions {
@@ -52,6 +52,13 @@ export interface UiActions {
   /** Takılı bir sunucunun kasasını 3D montaj görünümünde açar. */
   inspectServer(rackId: number, serverId: number): void;
   fireStaff(role: string): void;
+  setStaffPay(role: string, level: string): void;
+  setStaffShift(role: string, shift: string): void;
+  giveStaffBonus(role: string): void;
+  startResearch(id: string): void;
+  respondComplaint(messageId: number, reply: 'ozur' | 'indirim'): void;
+  /** Gelen kutusundaki mesajları okundu işaretler (bildirim göstermez). */
+  markInboxRead(): void;
   setSettings(patch: Partial<Settings>): void;
   open(modal: ModalKind): void;
   setSpeed(speed: Speed): void;
