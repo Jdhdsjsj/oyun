@@ -268,3 +268,31 @@ test('montaj adımları: parça sökülünce ona bağlı parçalar ve kablolar d
   // Yapılandırma değişince artık gerekmeyen kablolar düşer.
   assert.deepEqual(syncAssembly({ ...build, gpu: null, gpuCount: 0 }, full).cables, ['mb', 'cpu', 'drive']);
 });
+
+test('işlemci çeşitliliği: iki platformda da geniş seçenek; ucuz-tüketen ve pahalı-verimli modeller var', () => {
+  assert.ok(CPUS.length >= 16, `en az 16 işlemci (${CPUS.length})`);
+  assert.equal(new Set(CPUS.map((c) => c.id)).size, CPUS.length, 'kimlikler benzersiz');
+  assert.equal(new Set(CPUS.map((c) => c.name.real)).size, CPUS.length, 'adlar benzersiz');
+  for (const socket of ['AM', 'IN'] as const) {
+    const list = CPUS.filter((c) => c.socket === socket);
+    assert.ok(list.length >= 8, `${socket}: en az 8 model (${list.length})`);
+    assert.ok(new Set(list.map((c) => c.cores)).size >= 6, `${socket}: en az 6 farklı çekirdek sayısı`);
+    assert.ok(Math.max(...list.map((c) => c.cores)) >= 4 * Math.min(...list.map((c) => c.cores)), 'küçükten büyüğe');
+    // Aynı çekirdek sayısında bir takas: biri ucuz ama çok tüketir, öteki pahalı ama az tüketir.
+    const trade = list.some((a) => list.some((b) => a.cores === b.cores && a.price < b.price && a.powerKw > b.powerKw));
+    assert.ok(trade, `${socket}: fiyat / tüketim takası sunan iki model`);
+    const board = BOARDS.find((b) => b.socket === socket)!;
+    const ram = RAMS.find((r) => r.type === board.ramType)!;
+    for (const cpu of list) {
+      assert.ok(cpu.cores > 0 && cpu.price > 0 && cpu.powerKw > 0 && cpu.note.length > 5, cpu.id);
+      const build = { ...base(), board: board.id, cpu: cpu.id, ram: ram.id };
+      const psu = suggestPsu(build);
+      assert.ok(psu, `${cpu.id}: yeten bir güç kaynağı var`);
+      const r = evaluateBuild({ ...build, psu: psu!.id }, cpu.id);
+      assert.deepEqual(r.issues, [], `${cpu.id} kendi platformunun anakartında sorunsuz çalışır`);
+      assert.equal(r.spec.cpu, cpu.cores);
+    }
+  }
+  // Eski kayıtların ve hazır sunucuların kullandığı işlemciler yerinde.
+  for (const id of ['cpu_am8', 'cpu_am24', 'cpu_am64', 'cpu_in8', 'cpu_in20', 'cpu_in56']) assert.ok(CPUS.some((c) => c.id === id), id);
+});

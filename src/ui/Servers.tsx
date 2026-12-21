@@ -225,7 +225,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
           </div>
           <Field label="Kasa" value={build.chassis} options={CHASSIS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${c.slots} yuva, ${c.driveBays} disk, ${c.gpuBays} GPU yeri · ${money(c.price)}` }))} onChange={(v) => v && set({ chassis: v })} issue={issue('chassis')} />
           <Field label="Anakart" value={build.board} options={BOARDS.map((b) => ({ id: b.id, label: `${nm(b.name)} — ${nm(SOCKET_LABEL[b.socket])}, ${b.ramType}, ${b.ramSlots} bellek yuvası · ${money(b.price)}` }))} onChange={(v) => v && set({ board: v })} issue={issue('board')} />
-          <Field label="İşlemci" value={build.cpu} options={CPUS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${c.cores} çekirdek, ${nm(SOCKET_LABEL[c.socket])} · ${money(c.price)}` }))} onChange={(v) => v && set({ cpu: v })} issue={issue('cpu')} />
+          <Field label="İşlemci" value={build.cpu} options={CPUS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${Math.round(c.powerKw * 1000)} W, ${nm(SOCKET_LABEL[c.socket])} · ${money(c.price)}` }))} onChange={(v) => v && set({ cpu: v })} issue={issue('cpu')} />
           <div className="field-pair">
             <Field label="Bellek" value={build.ram} options={RAMS.map((r) => ({ id: r.id, label: `${nm(r.name)} — ${r.gb} GB ${r.type} · ${money(r.price)}` }))} onChange={(v) => v && set({ ram: v })} issue={issue('ram')} />
             <Count label="Adet" value={build.ramCount} max={16} onChange={(v) => set({ ramCount: Math.max(1, v) })} />

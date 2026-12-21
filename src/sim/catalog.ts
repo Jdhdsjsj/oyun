@@ -51,10 +51,20 @@ export const BOARDS: readonly BoardPart[] = [
 
 export const CPUS: readonly CpuPart[] = [
   { id: 'cpu_am8', name: { real: 'AMD EPYC sınıfı · 8 çekirdek', fict: 'Atlas E8' }, price: 260, socket: 'AM', cores: 8, powerKw: 0.12, note: 'Az tüketir.' },
+  { id: 'cpu_am16', name: { real: 'AMD EPYC sınıfı · 16 çekirdek', fict: 'Atlas E16' }, price: 560, socket: 'AM', cores: 16, powerKw: 0.24, note: 'Küçük işler için dengeli.' },
   { id: 'cpu_am24', name: { real: 'AMD EPYC sınıfı · 24 çekirdek', fict: 'Atlas E24' }, price: 900, socket: 'AM', cores: 24, powerKw: 0.36, note: 'Çekirdek başına verimli.' },
+  { id: 'cpu_am32', name: { real: 'AMD EPYC sınıfı · 32 çekirdek', fict: 'Atlas E32' }, price: 1300, socket: 'AM', cores: 32, powerKw: 0.5, note: 'Orta-üst sınıf; fiyatı dengeli.' },
+  { id: 'cpu_am32e', name: { real: 'AMD EPYC sınıfı · 32 çekirdek · düşük güç', fict: 'Atlas E32 Eko' }, price: 1750, socket: 'AM', cores: 32, powerKw: 0.37, note: 'Pahalı ama az tüketir, az ısınır.' },
+  { id: 'cpu_am48', name: { real: 'AMD EPYC sınıfı · 48 çekirdek', fict: 'Atlas E48' }, price: 2200, socket: 'AM', cores: 48, powerKw: 0.78, note: 'Yuva başına yüksek kapasite.' },
   { id: 'cpu_am64', name: { real: 'AMD EPYC sınıfı · 64 çekirdek', fict: 'Atlas E64' }, price: 3200, socket: 'AM', cores: 64, powerKw: 1.08, note: 'Yoğun ve sıcak.' },
+  { id: 'cpu_am96', name: { real: 'AMD EPYC sınıfı · 96 çekirdek', fict: 'Atlas E96' }, price: 5600, socket: 'AM', cores: 96, powerKw: 1.55, note: 'En yoğun model; büyük güç kaynağı ve iyi soğutma ister.' },
   { id: 'cpu_in8', name: { real: 'Intel Xeon sınıfı · 8 çekirdek', fict: 'Boreal X8' }, price: 240, socket: 'IN', cores: 8, powerKw: 0.13, note: 'En ucuz başlangıç.' },
+  { id: 'cpu_in12', name: { real: 'Intel Xeon sınıfı · 12 çekirdek', fict: 'Boreal X12' }, price: 400, socket: 'IN', cores: 12, powerKw: 0.2, note: 'Başlangıcın bir üstü.' },
+  { id: 'cpu_in16', name: { real: 'Intel Xeon sınıfı · 16 çekirdek', fict: 'Boreal X16' }, price: 560, socket: 'IN', cores: 16, powerKw: 0.27, note: 'Güncel nesil; dengeli tüketim.' },
+  { id: 'cpu_in16o', name: { real: 'Intel Xeon sınıfı · 16 çekirdek · eski nesil', fict: 'Boreal X16 Klasik' }, price: 330, socket: 'IN', cores: 16, powerKw: 0.4, note: 'Çok ucuz ama çok tüketir ve ısınır.' },
   { id: 'cpu_in20', name: { real: 'Intel Xeon sınıfı · 20 çekirdek', fict: 'Boreal X20' }, price: 720, socket: 'IN', cores: 20, powerKw: 0.33, note: 'Orta sınıf.' },
+  { id: 'cpu_in32', name: { real: 'Intel Xeon sınıfı · 32 çekirdek', fict: 'Boreal X32' }, price: 1250, socket: 'IN', cores: 32, powerKw: 0.55, note: 'Orta-üst sınıf.' },
+  { id: 'cpu_in44', name: { real: 'Intel Xeon sınıfı · 44 çekirdek', fict: 'Boreal X44' }, price: 1900, socket: 'IN', cores: 44, powerKw: 0.78, note: 'Yüksek kapasite, makul fiyat.' },
   { id: 'cpu_in56', name: { real: 'Intel Xeon sınıfı · 56 çekirdek', fict: 'Boreal X56' }, price: 2700, socket: 'IN', cores: 56, powerKw: 1.02, note: 'Ucuz ama çekirdek başına daha çok güç çeker.' },
 ];
 

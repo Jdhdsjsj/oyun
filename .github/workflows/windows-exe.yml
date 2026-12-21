@@ -153,7 +153,9 @@ jobs:
 
           # 6) Otomatik güncelleme, uçtan uca: kurulu oyun kendini eski sanır (0.0.1), Releases'taki son sürümü kendiliğinden
           #    indirir, doğrular ve kapanırken sessizce kurar. Kurulumun gerçekten çalıştığı, kurulu EXE'nin sürümünden anlaşılır.
-          $built = (Get-Item $reinstalled).VersionInfo.ProductVersion
+          # EXE'nin sürümü dört bölümlüdür (3.1.0.0); karşılaştırma ilk üç bölümle yapılır.
+          function Get-GameVersion([string]$Path) { try { return ((Get-Item $Path -ErrorAction Stop).VersionInfo.ProductVersion -split '\.')[0..2] -join '.' } catch { return '' } }
+          $built = Get-GameVersion $reinstalled
           $env:SERVERCORE_SMOKE_UPDATE = '1'
           $env:SERVERCORE_SMOKE_FAKE_VERSION = '0.0.1'
           $env:SERVERCORE_SMOKE_INSTALL_ON_QUIT = '1'
@@ -170,7 +172,7 @@ jobs:
             $now = $built
             while ((Get-Date) -lt $deadline) {
               Start-Sleep -Seconds 3
-              try { $now = (Get-Item $reinstalled -ErrorAction Stop).VersionInfo.ProductVersion } catch { $now = '' }
+              $now = Get-GameVersion $reinstalled
               if ($now -eq $published) { break }
             }
             if ($now -ne $published) { throw "Otomatik güncelleme kurulmadı: kurulu sürüm '$now', beklenen '$published' (önceki '$built')." }
