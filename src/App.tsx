@@ -9,6 +9,7 @@ import { companyHex } from './sim/company';
 import type { GameMode } from './sim/types';
 import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
+import { cuesForEvents, cuesForInbox, sirenFor } from './audio/cues';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
 import { HazardBanner, InboxModal, ProgressModal, ResearchModal } from './ui/Extras';
@@ -103,7 +104,9 @@ export function App(): ReactElement {
   const [sheet, setSheet] = useState<'build' | 'detail' | null>(null);
   const [walking, setWalking] = useState(false);
   const [builderInit, setBuilderInit] = useState<{ build: BuildParts; name: string } | null>(null);
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(prefs.sound);
+  /** Ses motoru her başladığında artar: ortam sesi düzeyleri yeniden uygulanır. */
+  const [audioStarts, setAudioStarts] = useState(0);
   const [newName, setNewName] = useState('Servercore Veri Merkezi');
   const [newMode, setNewMode] = useState<GameMode>('kariyer');
   const [newDifficulty, setNewDifficulty] = useState<Difficulty>('normal');
@@ -155,6 +158,7 @@ export function App(): ReactElement {
   }, [store]);
 
   useEffect(() => store.onEvents((events) => {
+    for (const cue of cuesForEvents(events)) ambience.current?.play(cue);
     for (const e of events) {
       if (e.kind === 'notice') pushToast(e.severity, e.text);
       else if (e.kind === 'won') setDialog({ kind: 'won' });
@@ -181,7 +185,7 @@ export function App(): ReactElement {
     return () => window.clearTimeout(t);
   }, [dayCard]);
 
-  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme }); }, [grid, heat, quality, tutorialHidden, theme]);
+  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme, sound }); }, [grid, heat, quality, tutorialHidden, theme, sound]);
 
   // Arayüz teması kök öğeye yazılır; stil dosyası renkleri buna göre seçer.
   useEffect(() => {
@@ -207,8 +211,36 @@ export function App(): ReactElement {
       running: snap.runningServers, coolers: state.objects.filter((o) => OBJECTS[o.type].kind === 'cooler' && o.enabled).length,
       powerFactor: snap.power.factor, generator: snap.power.generatorRunning, paused: speed === 0,
     });
-  }, [sound, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
+  }, [sound, audioStarts, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
   useEffect(() => () => ambience.current?.stop(), []);
+  // Ses açık geldiyse ilk tıklamada ya da tuşta başlar: tarayıcılar sesi ancak kullanıcı etkileşiminden sonra çalar.
+  useEffect(() => {
+    if (!sound || ambience.current?.active) return undefined;
+    const start = (): void => {
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('keydown', start);
+      ambience.current ??= new Ambience();
+      if (ambience.current.start()) setAudioStarts((n: number) => n + 1);
+    };
+    window.addEventListener('pointerdown', start);
+    window.addEventListener('keydown', start);
+    return () => {
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('keydown', start);
+    };
+  }, [sound]);
+  // Yangın sireni: yangın sürerken çalar; oyun duraklatılınca susar.
+  useEffect(() => {
+    ambience.current ??= new Ambience();
+    ambience.current.setSiren(sound && speed !== 0 && sirenFor(snap.hazard));
+  }, [sound, speed, snap.hazard]);
+  // Müşteri mesajı bildirimi: yalnızca oyun sürerken gelen yeni mesajlar ses çıkarır (kayıt yüklemek çıkarmaz).
+  const inboxSeen = useRef({ runId: state.runId, id: state.inbox.reduce((max: number, m) => Math.max(max, m.id), 0) });
+  useEffect(() => {
+    const top = state.inbox.reduce((max: number, m) => Math.max(max, m.id), 0);
+    if (inboxSeen.current.runId === state.runId) for (const cue of cuesForInbox(inboxSeen.current.id, state.inbox)) ambience.current?.play(cue);
+    inboxSeen.current = { runId: state.runId, id: top };
+  }, [state.inbox, state.runId]);
 
   // Seçili nesne silindiyse seçimi bırak.
   useEffect(() => {

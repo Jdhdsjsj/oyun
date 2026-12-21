@@ -140,7 +140,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onSaveTo, onLoad, o
         <h3>Tercihler</h3>
         <label className="check"><input type="checkbox" checked={realNames} onChange={(e) => onRealNames(e.target.checked)} data-pref="realNames" /> Parça adlarında gerçek ürün ailelerini kullan (kapalıyken kurgusal adlar)</label>
         <p className="note">Değerler oyun dengesi için seçilmiş örneklerdir; gerçek ürün özellikleri değildir. Markalarla bir bağ ya da sponsorluk yoktur.</p>
-        <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Ortam sesi (sunucu uğultusu, kesintide sessizlik, jeneratör)</label>
+        <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Sesler (sunucu uğultusu, yangın sireni, kesinti alarmı, bildirimler)</label>
       </section>
 
       <section aria-label="Arayüz teması">

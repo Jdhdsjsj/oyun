@@ -149,9 +149,11 @@ export interface Prefs {
   quality: 'auto' | 'high' | 'low';
   tutorialHidden: boolean;
   theme: ThemeId;
+  /** Sesler (ortam uğultusu, alarmlar, bildirimler). */
+  sound: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'buz' };
+export const DEFAULT_PREFS: Prefs = { grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'buz', sound: true };
 
 export function readPrefs(): Prefs {
   try {
@@ -165,6 +167,7 @@ export function readPrefs(): Prefs {
       quality: p.quality === 'high' || p.quality === 'low' || p.quality === 'auto' ? p.quality : DEFAULT_PREFS.quality,
       tutorialHidden: p.tutorialHidden === true,
       theme: THEMES.some((t) => t.id === p.theme) ? (p.theme as ThemeId) : DEFAULT_PREFS.theme,
+      sound: p.sound !== false,
     };
   } catch {
     return { ...DEFAULT_PREFS };
