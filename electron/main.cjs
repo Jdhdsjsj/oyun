@@ -5,6 +5,10 @@ const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const https = require('node:https');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const update = require('./update-core.cjs');
 
 app.setName('SERVERCORE');
 // Kurulumun koyduğu masaüstü / Başlat menüsü kısayolu bu kimliği taşır (package.json > build.appId);
@@ -70,24 +74,39 @@ async function smokeScript(opts) {
     // Her denemede farklı bir tutar: önceki oturumdan kalan dosya yanlışlıkla "geçti" saydırmasın.
     const stamp = 20000 + Math.floor(Math.random() * 70000);
     setMoney(stamp);
-    await openMenu();
-    await click('[data-save]');
-    const readSaved = () => { try { const t = bridge.read('servercore.save.manual'); return t && JSON.parse(t).state.money === stamp ? t : null; } catch { return null; } };
-    let raw = await until(readSaved, 1500);
-    if (!raw) {
-      // Yuvada başka bir oyunun kaydı varsa oyun üzerine yazmadan önce sorar.
-      const confirm = await until(() => Array.from(document.querySelectorAll('.modal .btn-danger')).find((b) => /Üzerine yaz/.test(b.textContent || '')), 4000);
-      if (opts && opts.expectSave) step('başka oyunun kaydının üzerine yazmadan önce onay soruldu', !!confirm, '');
-      if (confirm) confirm.click();
-      raw = await until(readSaved, 6000);
-    }
+    // Belirli bir yuvaya kaydeder; yuvada başka bir oyunun kaydı varsa çıkan onayı verir.
+    const saveTo = async (slot, key, askStep) => {
+      await openMenu();
+      await click(`[data-save-slot="${slot}"]`);
+      const readSaved = () => { try { const t = bridge.read(key); return t && JSON.parse(t).state.money === stamp ? t : null; } catch { return null; } };
+      let text = await until(readSaved, 1500);
+      if (!text) {
+        const confirm = await until(() => Array.from(document.querySelectorAll('.modal .btn-danger')).find((b) => /Üzerine yaz/.test(b.textContent || '')), 4000);
+        if (askStep) step(askStep, !!confirm, '');
+        if (confirm) confirm.click();
+        text = await until(readSaved, 6000);
+      }
+      return text;
+    };
+    const raw = await saveTo('manual', 'servercore.save.manual', opts && opts.expectSave ? 'başka oyunun kaydının üzerine yazmadan önce onay soruldu' : null);
     step('kaydet: kayıt dosyası yazıldı ve okunabiliyor', !!raw, raw ? `${raw.length} bayt, kasa ${stamp}` : 'bu oturumun kaydı dosyada yok');
+    const second = await saveTo('manualb', 'servercore.save.manualb', null);
+    step('ikinci kayıt yuvası: ayrı bir dosyaya yazıldı', !!second && !!bridge.read('servercore.save.manual'), second ? `${second.length} bayt` : 'ikinci yuvanın dosyası yok');
 
     setMoney(1);
     await openMenu();
     await click('[data-load="manual"]');
     await until(() => store.state.money === stamp, 6000);
     step('yükle: kayıttaki durum geri geldi', store.state.money === stamp, `kasa ${store.state.money}`);
+
+    // Oyun içi güncelleme: kurulu sürüm okunur; istenirse son sürüm gerçekten indirilip doğrulanır (kurulmaz).
+    step('sürüm köprüsü: kurulu sürüm okunuyor', !!bridge && /^\d+\.\d+\.\d+/.test(String(bridge.version)), bridge ? String(bridge.version) : '');
+    if (opts && opts.update) {
+      const check = await bridge.update.check();
+      step('güncelleme denetimi: GitHub\'daki son sürüm okundu', !!check && check.ok && typeof check.latest === 'string' && check.latest.length > 0, JSON.stringify(check).slice(0, 220));
+      const self = await bridge.update.selftest();
+      step('güncelleme: son sürümün kurulum dosyası indi; boyut ve SHA-256 tuttu', !!self && self.ok && self.bytes > 10000000, JSON.stringify(self).slice(0, 280));
+    }
   } catch (err) {
     step('beklenmeyen hata', false, err && err.message ? err.message : String(err));
   }
@@ -126,6 +145,128 @@ ipcMain.on('save:remove', (event, key) => {
   event.returnValue = true;
 });
 
+// ---------------------------------------------------------------------------------------------
+// Oyun içi güncelleme: GitHub'daki son sürümü denetler, kurulum dosyasını indirir, doğrular ve çalıştırır.
+// İndirme adresini oyun penceresi değil bu süreç belirler; adres yalnızca oyunun kendi deposundaki sürüm dosyası olabilir.
+// ---------------------------------------------------------------------------------------------
+const agent = () => `SERVERCORE/${app.getVersion()}`;
+
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    const headers = { 'User-Agent': agent(), Accept: 'application/vnd.github+json' };
+    // Yalnızca otomatik derlemedeki denemede: paylaşılan adreslerin istek sınırına takılmamak için.
+    if (SMOKE && process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const req = https.get(url, { headers, timeout: 15000 }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`GitHub ${res.statusCode} yanıtını verdi.`)); return; }
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; if (body.length > 2000000) req.destroy(new Error('Yanıt beklenenden büyük.')); });
+      res.on('end', () => { try { resolve(JSON.parse(body)); } catch { reject(new Error('Sürüm bilgisi okunamadı.')); } });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Bağlantı zaman aşımına uğradı.')));
+    req.on('error', reject);
+  });
+}
+
+/** Dosyayı indirir ve SHA-256 özetini hesaplar. GitHub'ın kendi dosya sunucularına yönlendirmeleri izler. */
+function download(url, dest, onProgress, hops = 0) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': agent(), Accept: 'application/octet-stream' }, timeout: 30000 }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        let next;
+        try { next = new URL(res.headers.location, url); } catch { reject(new Error('Geçersiz yönlendirme.')); return; }
+        const known = next.hostname === 'github.com' || next.hostname.endsWith('.githubusercontent.com');
+        if (hops >= 5 || next.protocol !== 'https:' || !known) { reject(new Error('Beklenmeyen bir adrese yönlendirildi; indirme durduruldu.')); return; }
+        download(next.href, dest, onProgress, hops + 1).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`İndirme ${res.statusCode} yanıtıyla başarısız oldu.`)); return; }
+      const hash = crypto.createHash('sha256');
+      let bytes = 0;
+      const out = fs.createWriteStream(dest);
+      res.on('data', (chunk) => { bytes += chunk.length; hash.update(chunk); onProgress(bytes); });
+      res.on('error', (err) => { out.destroy(); reject(err); });
+      out.on('error', reject);
+      out.on('finish', () => resolve({ bytes, sha256: hash.digest('hex') }));
+      res.pipe(out);
+    });
+    req.on('timeout', () => req.destroy(new Error('İndirme zaman aşımına uğradı.')));
+    req.on('error', reject);
+  });
+}
+
+const latestRelease = () => getJson(`https://api.github.com/repos/${update.REPO}/releases/latest`);
+const message = (err) => String(err && err.message ? err.message : err);
+
+/** Son sürümün kurulum dosyasını indirir ve doğrular; doğrulanan dosyanın yolunu döndürür. */
+async function fetchInstaller(asset, onProgress) {
+  const dir = path.join(app.getPath('temp'), 'servercore-guncelleme');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, asset.name);
+  const got = await download(asset.url, file, onProgress);
+  const problem = update.verifyDownload(asset, got);
+  if (problem) {
+    try { fs.unlinkSync(file); } catch { /* yok say */ }
+    throw new Error(problem);
+  }
+  return { file, ...got };
+}
+
+ipcMain.on('app:version', (event) => { event.returnValue = app.getVersion(); });
+
+ipcMain.handle('update:check', async () => {
+  try {
+    const info = update.describeRelease(await latestRelease(), app.getVersion());
+    return { ok: true, current: app.getVersion(), latest: info.latest, newer: info.newer, size: info.asset ? info.asset.size : 0, page: info.page };
+  } catch (err) {
+    return { ok: false, current: app.getVersion(), error: message(err), page: update.RELEASES_PAGE };
+  }
+});
+
+let updating = false;
+ipcMain.handle('update:install', async (event) => {
+  if (updating) return { ok: false, error: 'Güncelleme zaten sürüyor.' };
+  updating = true;
+  try {
+    const info = update.describeRelease(await latestRelease(), app.getVersion());
+    if (!info.newer || !info.asset) return { ok: false, error: 'Kurulacak yeni bir sürüm yok.' };
+    if (process.platform !== 'win32') return { ok: false, error: 'Otomatik kurulum yalnızca Windows sürümünde çalışır.' };
+    let last = 0;
+    const { file } = await fetchInstaller(info.asset, (bytes) => {
+      const now = Date.now();
+      if (now - last < 200 && bytes < info.asset.size) return;
+      last = now;
+      if (!event.sender.isDestroyed()) event.sender.send('update:progress', { bytes, total: info.asset.size });
+    });
+    // Sessiz kurulum: eski sürümün üzerine kurar, bitince oyunu yeniden açar. Kayıtlar kullanıcı veri klasöründe kalır.
+    spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 800);
+    return { ok: true, version: info.latest };
+  } catch (err) {
+    return { ok: false, error: message(err) };
+  } finally {
+    updating = false;
+  }
+});
+
+// Deneme kipinde: sürüm denetimini ve indirme + doğrulama yolunu gerçek GitHub sürümüyle dener; kurulumu çalıştırmaz.
+if (SMOKE) {
+  ipcMain.handle('update:selftest', async () => {
+    try {
+      const release = await latestRelease();
+      const info = update.describeRelease(release, '0.0.1');
+      if (!info.asset) return { ok: false, error: `Son sürümde (${info.latest}) kurulum dosyası bulunamadı.` };
+      const got = await fetchInstaller(info.asset, () => undefined);
+      try { fs.unlinkSync(got.file); } catch { /* yok say */ }
+      return { ok: true, latest: info.latest, name: info.asset.name, bytes: got.bytes, sha256: got.sha256, digestChecked: !!info.asset.sha256 };
+    } catch (err) {
+      return { ok: false, error: message(err) };
+    }
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1024, minHeight: 640,
@@ -143,7 +284,7 @@ function createWindow() {
       let steps;
       try {
         steps = await Promise.race([
-          win.webContents.executeJavaScript(`(${smokeScript.toString()})(${JSON.stringify({ expectSave: process.env.SERVERCORE_SMOKE_EXPECT_SAVE === '1' })})`, true),
+          win.webContents.executeJavaScript(`(${smokeScript.toString()})(${JSON.stringify({ expectSave: process.env.SERVERCORE_SMOKE_EXPECT_SAVE === '1', update: process.env.SERVERCORE_SMOKE_UPDATE === '1' })})`, true),
           new Promise((resolve) => setTimeout(() => resolve([{ name: 'zaman aşımı', ok: false, detail: '120 sn içinde bitmedi' }]), 120000)),
         ]);
       } catch (err) {

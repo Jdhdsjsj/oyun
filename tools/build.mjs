@@ -41,7 +41,7 @@ const head = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <meta name="claude:search" content="${search.replace(/"/g, '&quot;')}">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="${icon}">
 <style>html,body{margin:0;height:100%;background:#060b16;color:#e8eef8;font-family:system-ui,sans-serif}</style>`;
 

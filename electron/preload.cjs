@@ -6,4 +6,17 @@ contextBridge.exposeInMainWorld('servercoreDesktop', {
   read: (key) => ipcRenderer.sendSync('save:read', key),
   write: (key, text) => ipcRenderer.sendSync('save:write', key, text) === true,
   remove: (key) => { ipcRenderer.sendSync('save:remove', key); },
+  /** Kurulu sürüm. */
+  version: ipcRenderer.sendSync('app:version'),
+  /** Oyun içi güncelleme: denetle, indir ve kur. İndirme adresini ana süreç belirler. */
+  update: {
+    check: () => ipcRenderer.invoke('update:check'),
+    install: () => ipcRenderer.invoke('update:install'),
+    selftest: () => ipcRenderer.invoke('update:selftest'),
+    onProgress: (fn) => {
+      const handler = (_event, progress) => fn(progress);
+      ipcRenderer.on('update:progress', handler);
+      return () => ipcRenderer.removeListener('update:progress', handler);
+    },
+  },
 });

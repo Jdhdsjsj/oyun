@@ -63,8 +63,24 @@ jobs:
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "SERVERCORE_SETUP=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Kur ve dene (masaüstü kısayolu, yeni oyun, kaydet/yükle, 3D sahne, güncelleme)
+      - name: Oyunun simgesini doğrula
         shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $exe = (Resolve-Path 'release\win-unpacked\SERVERCORE.exe').Path
+          $bmp = [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap()
+          # Oyunun simgesi: lacivert zemin üstünde üç renkli sunucu çubuğu; en üstteki turkuaz.
+          $bar = $bmp.GetPixel([int]($bmp.Width / 2), [int]($bmp.Height * 10 / 32))
+          $bg = $bmp.GetPixel([int]($bmp.Width / 2), [int]($bmp.Height * 5 / 32))
+          "Simge: $($bmp.Width)x$($bmp.Height); üst çubuk R$($bar.R) G$($bar.G) B$($bar.B); zemin R$($bg.R) G$($bg.G) B$($bg.B)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if (-not ($bar.G -gt 170 -and $bar.B -gt 150 -and $bar.R -lt 140)) { Write-Error "EXE simgesi oyunun simgesi değil: üst çubuk turkuaz olmalıydı."; exit 1 }
+          if (-not ($bg.R -lt 60 -and $bg.G -lt 60 -and $bg.B -lt 90)) { Write-Error "EXE simgesi oyunun simgesi değil: zemin lacivert olmalıydı."; exit 1 }
+
+      - name: Kur ve dene (masaüstü kısayolu, yeni oyun, kayıt yuvaları, 3D sahne, güncelleme)
+        shell: pwsh
+        env:
+          # Yalnızca deneme kipindeki sürüm sorgusunda kullanılır (paylaşılan adreslerin istek sınırına takılmamak için).
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           function Test-App([string]$Path, [string]$Label, [int]$Seconds) {
             $out = Join-Path $env:RUNNER_TEMP "smoke-$Label.json"
@@ -105,8 +121,11 @@ jobs:
             return $target
           }
 
-          # 1) Paketlenmiş uygulama, geçici veri klasörüyle.
-          Test-App 'release\win-unpacked\SERVERCORE.exe' 'acik-klasor' 180
+          # 1) Paketlenmiş uygulama, geçici veri klasörüyle. Bu denemede oyun içi güncelleme de sınanır:
+          #    Releases bölümündeki son sürüm okunur, kurulum dosyası indirilir, boyutu ve SHA-256 özeti doğrulanır (kurulmaz).
+          $env:SERVERCORE_SMOKE_UPDATE = '1'
+          Test-App 'release\win-unpacked\SERVERCORE.exe' 'acik-klasor' 240
+          $env:SERVERCORE_SMOKE_UPDATE = '0'
 
           # 2) Gerçek kullanıcı veri klasörü (%APPDATA%\SERVERCORE\saves): kayıt oraya yazılıyor mu?
           #    Bu, oyunu kurmadan önce (eski taşınabilir EXE ile) oynamış birinin kaydını temsil eder.
@@ -176,7 +195,8 @@ jobs:
 
           Dosya imzasız olduğu için Windows "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**.
 
-          Yeni sürümü eskisinin üzerine kurabilirsin; kayıtların silinmez.
+          Oyun kuruluysa içinden de güncelleyebilirsin: **Menü → Sürüm ve güncelleme → Güncellemeyi denetle**.
+          Yeni sürümü eskisinin üzerine de kurabilirsin; kayıtların silinmez.
           EOF
           # Aynı sürüm numarasıyla yeniden derlendiyse eski yayın yenisiyle değiştirilir.
           if gh release view "$tag" >/dev/null 2>&1; then

@@ -5,7 +5,8 @@ import { dayOf, minuteOfDay } from '../sim/engine';
 import type { GameState } from '../sim/types';
 import { isManualSlot, SLOT_LABEL, THEMES, type Slot, type SlotRead, type ThemeId, storageLocation } from '../game/storage';
 import type { Quality } from '../three/SceneView';
-import { Key, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
+import { desktopUpdate, desktopVersion, type UpdateCheck } from '../game/desktop';
+import { Key, Meter, Modal, SeverityIcon, SEVERITY_LABEL } from './common';
 import { IconHelp, IconLoad, IconPlus, IconSave, IconTrash, IconWarn } from './icons';
 
 export interface SlotInfo {
@@ -66,6 +67,8 @@ interface Props {
   quality: Quality;
   canSave: boolean;
   onSave: () => void;
+  /** Güncelleme kurulmadan hemen önce çağrılır (oyun otomatik kaydedilir). */
+  onBeforeUpdate: () => void;
   /** Belirli bir yuvaya kaydet. */
   onSaveTo: (slot: Slot) => void;
   onLoad: (slot: Slot) => void;
@@ -107,7 +110,66 @@ function FrameRate({ getFrameMs }: { getFrameMs: () => number | null }): ReactEl
   );
 }
 
-export function MenuModal({ slots, quality, canSave, onSave, onSaveTo, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
+type UpdatePhase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'error';
+
+/** Masaüstü sürümünde: kurulu sürümü gösterir, yeni sürümü denetler, indirip kurar. Tarayıcıda görünmez. */
+function UpdateSection({ onBeforeInstall }: { onBeforeInstall: () => void }): ReactElement | null {
+  const bridge = desktopUpdate();
+  const [phase, setPhase] = useState<UpdatePhase>('idle');
+  const [info, setInfo] = useState<UpdateCheck | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => bridge?.onProgress((p) => setProgress(p.total > 0 ? Math.min(1, p.bytes / p.total) : 0)), [bridge]);
+  if (!bridge) return null;
+  const check = async (): Promise<void> => {
+    setPhase('checking');
+    try {
+      const r = await bridge.check();
+      setInfo(r);
+      if (!r.ok) { setError(r.error ?? 'Sürüm bilgisi alınamadı.'); setPhase('error'); } else setPhase(r.newer ? 'available' : 'current');
+    } catch {
+      setError('Sürüm bilgisi alınamadı.');
+      setPhase('error');
+    }
+  };
+  const install = async (): Promise<void> => {
+    onBeforeInstall();
+    setProgress(0);
+    setPhase('downloading');
+    try {
+      const r = await bridge.install();
+      if (r.ok) setPhase('installing');
+      else { setError(r.error ?? 'Kurulum başlatılamadı.'); setPhase('error'); }
+    } catch {
+      setError('Kurulum başlatılamadı.');
+      setPhase('error');
+    }
+  };
+  const busy = phase === 'checking' || phase === 'downloading' || phase === 'installing';
+  const megabytes = info?.size ? Math.round(info.size / 1048576) : 0;
+  return (
+    <section aria-label="Sürüm ve güncelleme" data-update={phase}>
+      <h3>Sürüm ve güncelleme</h3>
+      <p className="note">Kurulu sürüm: {desktopVersion() ?? info?.current ?? 'bilinmiyor'}. Yeni sürüm GitHub'daki Releases bölümünden indirilir; kayıtların yerinde kalır.</p>
+      <div className="menu-actions">
+        <button type="button" className="btn" onClick={() => { void check(); }} disabled={busy} data-update-check>Güncellemeyi denetle</button>
+        {phase === 'available' && info?.latest && (
+          <button type="button" className="btn btn-primary" onClick={() => { void install(); }} data-update-install>Sürüm {info.latest}: indir ve kur{megabytes > 0 ? ` (${megabytes} MB)` : ''}</button>
+        )}
+      </div>
+      <div role="status" aria-live="polite">
+        {phase === 'checking' && <p className="note">Denetleniyor…</p>}
+        {phase === 'current' && <p className="callout tone-good"><span>Oyun güncel (sürüm {info?.latest || info?.current}).</span></p>}
+        {phase === 'available' && <p className="callout tone-accent"><span>Yeni sürüm var: {info?.latest}. Kurulum sırasında oyun kapanıp yeni sürümle yeniden açılır; önce otomatik kaydedilir.</span></p>}
+        {phase === 'downloading' && <Meter value={progress} tone="accent" label="Güncelleme indiriliyor" text={`İndiriliyor: %${Math.round(progress * 100)}`} />}
+        {phase === 'installing' && <p className="callout tone-good"><span>Kurulum başladı; oyun birazdan kapanıp yeni sürümle açılacak.</span></p>}
+        {phase === 'error' && <p className="callout tone-warn"><IconWarn /><span>Güncelleme yapılamadı. {error} Yeni sürümü elle indirmek için: {info?.page ?? 'github.com/Jdhdsjsj/oyun/releases'}</span></p>}
+      </div>
+    </section>
+  );
+}
+
+export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, onSaveTo, onLoad, onDelete, onNewGame, realNames, sound, onRealNames, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -119,6 +181,8 @@ export function MenuModal({ slots, quality, canSave, onSave, onSaveTo, onLoad, o
         </div>
         <p className="note">Oyun her gün sonunda otomatik kaydedilir. {storageLocation()}</p>
       </section>
+
+      <UpdateSection onBeforeInstall={onBeforeUpdate} />
 
       <section aria-label="Kayıtlar">
         <h3>Kayıtlar</h3>

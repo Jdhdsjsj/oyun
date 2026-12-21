@@ -1,7 +1,7 @@
 {
   "name": "servercore",
   "productName": "SERVERCORE",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "private": true,
   "description": "SERVERCORE — 3D veri merkezi kurma ve yönetme simülatörü",
   "author": "SERVERCORE",
@@ -35,9 +35,26 @@
     "appId": "com.servercore.simulator",
     "productName": "SERVERCORE",
     "asar": true,
-    "files": ["dist/**/*", "electron/**/*", "package.json"],
-    "directories": { "output": "release" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
@@ -46,7 +63,9 @@
       "shortcutName": "SERVERCORE",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "SERVERCORE-Kurulum-${version}.${ext}"
+      "artifactName": "SERVERCORE-Kurulum-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     }
   }
 }

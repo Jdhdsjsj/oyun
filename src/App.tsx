@@ -10,6 +10,7 @@ import type { GameMode } from './sim/types';
 import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
 import { cuesForEvents, cuesForInbox, sirenFor } from './audio/cues';
+import { desktopUpdate } from './game/desktop';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
 import { HazardBanner, InboxModal, ProgressModal, ResearchModal } from './ui/Extras';
@@ -213,6 +214,16 @@ export function App(): ReactElement {
     });
   }, [sound, audioStarts, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
   useEffect(() => () => ambience.current?.stop(), []);
+  // Masaüstü sürümü açılışta bir kez yeni sürüm var mı diye bakar; varsa yalnızca haber verir.
+  useEffect(() => {
+    const bridge = desktopUpdate();
+    if (!bridge) return undefined;
+    let alive = true;
+    void bridge.check()
+      .then((r) => { if (alive && r.ok && r.newer) pushToast('info', `Yeni sürüm var: ${r.latest}. Menüdeki "Sürüm ve güncelleme" bölümünden kurabilirsin.`); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [pushToast]);
   // Ses açık geldiyse ilk tıklamada ya da tuşta başlar: tarayıcılar sesi ancak kullanıcı etkileşiminden sonra çalar.
   useEffect(() => {
     if (!sound || ambience.current?.active) return undefined;
@@ -600,6 +611,7 @@ export function App(): ReactElement {
         <MenuModal
           slots={slots} quality={quality} canSave={!state.flags.bankrupt}
           onSave={() => requestSave()} onSaveTo={requestSave} onLoad={loadSlot} onDelete={removeSlot}
+          onBeforeUpdate={() => { if (!state.flags.bankrupt) writeSlot('auto', store.state); }}
           onNewGame={() => setDialog({ kind: 'newGame' })}
           onShowTutorial={() => { setTutorialHidden(false); setModal(null); }}
           onQuality={setQuality} onClose={() => setModal(null)}
