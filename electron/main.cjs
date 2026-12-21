@@ -205,8 +205,8 @@ const latestRelease = () => getJson(`https://api.github.com/repos/${update.REPO}
 const message = (err) => String(err && err.message ? err.message : err);
 
 /** Son sürümün kurulum dosyasını indirir ve doğrular; doğrulanan dosyanın yolunu döndürür. */
-async function fetchInstaller(asset, onProgress) {
-  const dir = path.join(app.getPath('temp'), 'servercore-guncelleme');
+async function fetchInstaller(asset, onProgress, folder = 'servercore-guncelleme') {
+  const dir = path.join(app.getPath('temp'), folder);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, asset.name);
   const got = await download(asset.url, file, onProgress);
@@ -241,6 +241,8 @@ function runInstaller(restart) {
 ipcMain.handle('update:status', () => autoState());
 ipcMain.handle('update:auto', async () => {
   if (process.platform !== 'win32' || !app.isPackaged) return autoState();
+  // Hazırlanan dosya silinmişse (geçici klasör temizliği) yeniden indirilir.
+  if (auto.phase === 'ready' && !fs.existsSync(auto.file)) Object.assign(auto, { phase: 'idle', file: '' });
   if (auto.phase === 'checking' || auto.phase === 'downloading' || auto.phase === 'ready') return autoState();
   const before = { phase: auto.phase };
   try {
@@ -308,7 +310,8 @@ if (SMOKE) {
       const release = await latestRelease();
       const info = update.describeRelease(release, '0.0.1');
       if (!info.asset) return { ok: false, error: `Son sürümde (${info.latest}) kurulum dosyası bulunamadı.` };
-      const got = await fetchInstaller(info.asset, () => undefined);
+      // Ayrı bir klasöre iner: otomatik güncellemenin hazırladığı dosyaya dokunmaz.
+      const got = await fetchInstaller(info.asset, () => undefined, 'servercore-guncelleme-deneme');
       try { fs.unlinkSync(got.file); } catch { /* yok say */ }
       return { ok: true, latest: info.latest, name: info.asset.name, bytes: got.bytes, sha256: got.sha256, digestChecked: !!info.asset.sha256 };
     } catch (err) {
