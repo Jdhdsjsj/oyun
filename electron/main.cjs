@@ -7,6 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 app.setName('SERVERCORE');
+// Kurulumun koyduğu masaüstü / Başlat menüsü kısayolu bu kimliği taşır (package.json > build.appId);
+// aynı kimlik olmazsa görev çubuğunda kısayol ile açık pencere ayrı simgeler olarak görünür.
+if (process.platform === 'win32') app.setAppUserModelId('com.servercore.simulator');
 
 // Deneme kipi (yalnızca SERVERCORE_SMOKE=1 iken): uygulama kendini açar, yeni oyun / kaydet / yükle / 3D sahne akışlarını
 // dener, sonucu SERVERCORE_SMOKE_OUT dosyasına yazar ve penceresini kapatır. Otomatik derleme bunu paketlenmiş EXE üzerinde çalıştırır.

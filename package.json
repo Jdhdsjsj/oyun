@@ -1,7 +1,7 @@
 {
   "name": "servercore",
   "productName": "SERVERCORE",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "SERVERCORE — 3D veri merkezi kurma ve yönetme simülatörü",
   "author": "SERVERCORE",
@@ -14,7 +14,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "desktop": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win portable --x64 --publish never"
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -37,7 +37,16 @@
     "asar": true,
     "files": ["dist/**/*", "electron/**/*", "package.json"],
     "directories": { "output": "release" },
-    "win": { "target": [{ "target": "portable", "arch": ["x64"] }] },
-    "portable": { "artifactName": "SERVERCORE-${version}-win-x64.exe" }
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "SERVERCORE",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "SERVERCORE-Kurulum-${version}.${ext}"
+    }
   }
 }

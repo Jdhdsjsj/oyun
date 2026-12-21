@@ -2,17 +2,20 @@
 
 Gerçek zamanlı 3D bir veri merkezi kurma ve yönetme oyunu. Raf yerleştirir, parçalardan sunucu toplar, ağı ve gücü kurar, müşteri işlerini alır, arızaları araştırır ve tesisi büyütürsün. Tarayıcıda ya da Windows masaüstü uygulaması olarak çalışır; hesap, sunucu ya da dış servis gerektirmez.
 
-## Windows EXE'yi indirme
+## Windows'a kurma
 
-EXE, bu depodaki **GitHub Actions** iş akışıyla Windows üzerinde derlenir.
+Son sürüm deponun **Releases** bölümünde durur: <https://github.com/Jdhdsjsj/oyun/releases/latest>
 
-1. Depoda **Actions** sekmesini aç, soldan **Windows EXE** iş akışını seç.
-2. Yeşil işaretli en son çalışmayı aç. (Elle başlatmak için **Run workflow** düğmesi.)
-3. Sayfanın altındaki **Artifacts** bölümünden **SERVERCORE-Windows** dosyasını indir, zip'i aç, içindeki `SERVERCORE-…-win-x64.exe` dosyasına çift tıkla.
+1. Sayfadaki `SERVERCORE-Kurulum-….exe` dosyasını indir ve çift tıkla.
+2. Oyun kurulur, **masaüstüne** ve Başlat menüsüne **SERVERCORE** kısayolu gelir, oyun kendiliğinden açılır.
 
-Uygulama taşınabilirdir: kurulum istemez, terminal ya da geliştirme sunucusu gerekmez. İmzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır" ile açılır.
+Kurulum yönetici izni istemez (yalnızca senin kullanıcına kurar); terminal ya da geliştirme sunucusu gerekmez. İmzasız olduğu için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır" ile açılır. Kaldırmak için Windows'ta Ayarlar → Uygulamalar → SERVERCORE.
 
-**Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (`servercore.save.manual.json`, `servercore.save.auto.json`). EXE'yi yenisiyle değiştirmek ya da silmek kayıtlara dokunmaz. Klasörün yolu oyun içinde Menü'de de yazar.
+**Güncelleme:** Releases'taki yeni kurulum dosyasını eskisinin üzerine kur. Masaüstü kısayolu silinmişse geri gelir.
+
+**Kayıtlar** `%APPDATA%\SERVERCORE\saves` klasöründe durur (`servercore.save.manual.json`, `servercore.save.auto.json`). Oyunu güncellemek ya da kaldırmak kayıtlara dokunmaz; eski taşınabilir EXE ile oynanmış kayıtlar da kurulu oyunda açılır. Klasörün yolu oyun içinde Menü'de de yazar.
+
+Kurulum dosyası bu depodaki **GitHub Actions** iş akışıyla (Actions → **Windows EXE**) Windows üzerinde derlenir; `main` dalındaki her başarılı derleme Releases bölümünde son sürüm olarak yayımlanır.
 
 ## Yerelde çalıştırma
 
@@ -25,7 +28,7 @@ npm test             # birim testleri
 npm run typecheck    # tip denetimi
 npm run build        # üretim derlemesi → dist/
 npm run desktop      # derle ve masaüstü penceresinde aç
-npm run dist:win     # Windows'ta: release/ klasörüne taşınabilir EXE üretir
+npm run dist:win     # Windows'ta: release/ klasörüne kurulum dosyası (SERVERCORE-Kurulum-….exe) üretir
 ```
 
 ## Nasıl oynanır
@@ -82,7 +85,7 @@ tools/        Test koşucusu, tarayıcı içi uçtan uca test, denge aracı
 
 ## Otomatik deneme
 
-Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme, yükleme ve pencerenin kapanması. Ardından gerçek `%APPDATA%\SERVERCORE\saves` klasörüyle bir kez daha açar, kaydın oraya yazıldığını ve uygulama başka bir EXE ile yeniden açıldığında yerinde durduğunu doğrular. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve varsayılan olarak geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz (`SERVERCORE_SMOKE_REAL_DIR=1` yalnızca derleme makinesi içindir).
+Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekten açar ve şu akışları dener: oyunun yüklenmesi, 3D sahnenin çizilmesi, yeni oyun, kaydetme, yükleme ve pencerenin kapanması. Ardından gerçek `%APPDATA%\SERVERCORE\saves` klasörüyle bir kez daha açıp kaydın oraya yazıldığını doğrular, kurulum dosyasını sessizce kurar, **masaüstüne kısayol geldiğini** denetler ve oyunu o kısayolun gösterdiği yerden açarak kurulumdan önceki kaydın yerinde durduğunu doğrular. Son olarak kısayolu silip kurulumu üzerine kurar: kısayol geri gelmeli, kayıt silinmemeli, oyun yine açılmalıdır. Herhangi biri başarısız olursa iş akışı kırmızıya döner; sonuçlar çalışmanın özet sayfasında listelenir. Bu deneme yalnızca `SERVERCORE_SMOKE=1` ortam değişkeniyle çalışır ve varsayılan olarak geçici bir veri klasörü kullanır; gerçek kayıtlara dokunmaz (`SERVERCORE_SMOKE_REAL_DIR=1` yalnızca derleme makinesi içindir).
 
 ## Bilinen sınırlar
 

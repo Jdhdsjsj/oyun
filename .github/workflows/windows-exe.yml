@@ -2,6 +2,7 @@ name: Windows EXE
 
 # Elle başlatma: GitHub'da Actions > Windows EXE > "Run workflow".
 # Ayrıca main dalına her gönderimde kendiliğinden çalışır.
+# main dalındaki her başarılı derleme, deponun Releases bölümünde "son sürüm" olarak yayımlanır.
 on:
   workflow_dispatch:
   push:
@@ -10,15 +11,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-exe-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Derle ve paketle
+    name: Derle, paketle ve dene
     runs-on: windows-latest
     timeout-minutes: 30
+    concurrency:
+      group: windows-exe-build-${{ github.ref }}
+      cancel-in-progress: true
+    outputs:
+      version: ${{ steps.setup.outputs.version }}
     env:
       # Kod imzalama sertifikası yok; imzasız derlenir.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -43,18 +45,25 @@ jobs:
       - name: Üretim derlemesi
         run: npm run build
 
-      - name: Windows EXE paketle
-        run: npx electron-builder --win portable --x64 --publish never
+      - name: Windows kurulum dosyasını paketle
+        run: npx electron-builder --win nsis --x64 --publish never
 
-      - name: EXE dosyasını doğrula
+      - name: Kurulum dosyasını doğrula
+        id: setup
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Path release -Filter *.exe -File | Sort-Object Length -Descending | Select-Object -First 1
-          if (-not $exe) { Write-Error 'EXE üretilmedi.'; exit 1 }
-          if ($exe.Length -lt 30MB) { Write-Error "EXE beklenenden küçük: $($exe.Length) bayt."; exit 1 }
-          "EXE: $($exe.Name) — $([math]::Round($exe.Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $setup = Get-Item -Path "release\SERVERCORE-Kurulum-$version.exe" -ErrorAction SilentlyContinue
+          if (-not $setup) {
+            Get-ChildItem -Path release | ForEach-Object { "release: $($_.Name)" }
+            Write-Error "Kurulum dosyası üretilmedi: SERVERCORE-Kurulum-$version.exe"; exit 1
+          }
+          if ($setup.Length -lt 30MB) { Write-Error "Kurulum dosyası beklenenden küçük: $($setup.Length) bayt."; exit 1 }
+          "Kurulum dosyası: $($setup.Name) — $([math]::Round($setup.Length / 1MB, 1)) MB" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "SERVERCORE_SETUP=$($setup.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Uygulamayı aç ve dene (yeni oyun, kaydet/yükle, 3D sahne, pencere kapatma)
+      - name: Kur ve dene (masaüstü kısayolu, yeni oyun, kaydet/yükle, 3D sahne, güncelleme)
         shell: pwsh
         run: |
           function Test-App([string]$Path, [string]$Label, [int]$Seconds) {
@@ -69,25 +78,109 @@ jobs:
             $r.steps | ForEach-Object { "- $(if ($_.ok) { 'GEÇTİ' } else { 'KALDI' }): $($_.name) — $($_.detail)" } | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
             if (-not $r.ok) { throw "${Label}: uygulama denemesi başarısız." }
           }
-          Test-App 'release\win-unpacked\SERVERCORE.exe' 'acik-klasor' 180
-          $exe = Get-ChildItem -Path release -Filter *.exe -File | Sort-Object Length -Descending | Select-Object -First 1
-          Test-App $exe.FullName 'tasinabilir-exe' 300
 
-          # Gerçek kullanıcı veri klasörü (%APPDATA%\SERVERCORE\saves): kayıt oraya yazılıyor mu,
-          # uygulama kapatılıp başka bir EXE ile yeniden açıldığında yerinde duruyor mu?
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE 'Desktop' }
+          $desktopLink = Join-Path $desktop 'SERVERCORE.lnk'
+          $startLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'SERVERCORE.lnk'
+
+          # Kurulum dosyasını sessizce çalıştırır (sessiz kipte oyun kendiliğinden açılmaz),
+          # masaüstüne kısayol geldiğini doğrular ve kısayolun gösterdiği EXE'nin yolunu döndürür.
+          function Install-Game([string]$Label) {
+            $p = Start-Process -FilePath $env:SERVERCORE_SETUP -ArgumentList '/S' -PassThru
+            $null = $p.Handle
+            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "${Label}: kurulum 240 saniyede bitmedi." }
+            if ($p.ExitCode -ne 0) { throw "${Label}: kurulum $($p.ExitCode) koduyla bitti." }
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not (Test-Path $desktopLink) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+            if (-not (Test-Path $desktopLink)) {
+              if (Test-Path $desktop) { Get-ChildItem -Path $desktop -Force | ForEach-Object { Write-Host "masaüstü: $($_.Name)" } } else { Write-Host "masaüstü klasörü yok: $desktop" }
+              throw "${Label}: kurulumdan sonra masaüstünde SERVERCORE kısayolu yok ($desktopLink)."
+            }
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($desktopLink).TargetPath
+            if (-not $target -or -not (Test-Path $target)) { throw "${Label}: masaüstü kısayolu var ama gösterdiği dosya yok: '$target'" }
+            "### $Label" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append | Out-Host
+            "- GEÇTİ: masaüstü kısayolu — $desktopLink → $target" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append | Out-Host
+            "- $(if (Test-Path $startLink) { 'GEÇTİ' } else { 'BİLGİ (yok)' }): Başlat menüsü kısayolu — $startLink" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append | Out-Host
+            return $target
+          }
+
+          # 1) Paketlenmiş uygulama, geçici veri klasörüyle.
+          Test-App 'release\win-unpacked\SERVERCORE.exe' 'acik-klasor' 180
+
+          # 2) Gerçek kullanıcı veri klasörü (%APPDATA%\SERVERCORE\saves): kayıt oraya yazılıyor mu?
+          #    Bu, oyunu kurmadan önce (eski taşınabilir EXE ile) oynamış birinin kaydını temsil eder.
           $env:SERVERCORE_SMOKE_REAL_DIR = '1'
           $save = Join-Path $env:APPDATA 'SERVERCORE\saves\servercore.save.manual.json'
           if (Test-Path $save) { throw "Deneme başlamadan önce kayıt dosyası var: $save" }
+          if (Test-Path $desktopLink) { throw "Deneme başlamadan önce masaüstünde kısayol var: $desktopLink" }
           Test-App 'release\win-unpacked\SERVERCORE.exe' 'gercek-klasor-ilk-acilis' 180
           if (-not (Test-Path $save)) { throw "Kayıt dosyası beklenen yerde yok: $save" }
           "- Kayıt dosyası: $save ($((Get-Item $save).Length) bayt)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          $env:SERVERCORE_SMOKE_EXPECT_SAVE = '1'
-          Test-App $exe.FullName 'gercek-klasor-yeniden-acilis' 300
 
-      - name: EXE dosyasını yükle
+          # 3) Oyunu kur: masaüstüne kısayol gelmeli.
+          $installed = Install-Game 'kurulum'
+
+          # 4) Kurulu oyunu masaüstü kısayolunun gösterdiği yerden aç: kurulumdan önceki kayıt yerinde mi?
+          $env:SERVERCORE_SMOKE_EXPECT_SAVE = '1'
+          Test-App $installed 'kurulu-oyun' 300
+
+          # 5) Güncelleme: kısayol silinmiş olsa bile kurulum üzerine kurulunca geri gelmeli, kayıt silinmemeli.
+          Remove-Item -Path $desktopLink -Force
+          $reinstalled = Install-Game 'ustune-kurulum'
+          if (-not (Test-Path $save)) { throw "Üstüne kurulumdan sonra kayıt dosyası silinmiş: $save" }
+          "- GEÇTİ: üstüne kurulumdan sonra kayıt yerinde — $save" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          Test-App $reinstalled 'ustune-kurulumdan-sonra-oyun' 300
+
+      - name: Kurulum dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
           name: SERVERCORE-Windows
-          path: release/*.exe
+          path: release/SERVERCORE-Kurulum-*.exe
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Releases bölümünde yayımla
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: windows-exe-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Kurulum dosyasını al
+        uses: actions/download-artifact@v4
+        with:
+          name: SERVERCORE-Windows
+          path: release
+
+      - name: Son sürüm olarak yayımla
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          file="release/SERVERCORE-Kurulum-${VERSION}.exe"
+          test -s "$file"
+          cat > notes.md <<EOF
+          Windows için kurulum dosyası.
+
+          1. Aşağıdaki **SERVERCORE-Kurulum-${VERSION}.exe** dosyasını indir ve çift tıkla.
+          2. Oyun kurulur, masaüstüne ve Başlat menüsüne **SERVERCORE** kısayolu gelir, oyun kendiliğinden açılır.
+
+          Dosya imzasız olduğu için Windows "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi → Yine de çalıştır**.
+
+          Yeni sürümü eskisinin üzerine kurabilirsin; kayıtların silinmez.
+          EOF
+          # Aynı sürüm numarasıyla yeniden derlendiyse eski yayın yenisiyle değiştirilir.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --yes --cleanup-tag
+          fi
+          gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "SERVERCORE ${VERSION}" --notes-file notes.md --latest
+          echo "Yayımlandı: https://github.com/${GH_REPO}/releases/tag/${tag}" >> "$GITHUB_STEP_SUMMARY"
