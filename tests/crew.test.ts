@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONFIG, CREW, ROOMS, STAFF, STAFF_EFFECTS, TICKS_PER_DAY } from '../src/sim/config';
+import { CONFIG, CREW, roomAt, roomFloor, ROOMS, STAFF, STAFF_EFFECTS, TICKS_PER_DAY } from '../src/sim/config';
+import { blockedCells } from '../src/sim/paths';
 import { fireStaff, giveStaffBonus, hireStaff, placeObject, setStaffPay, setStaffShift } from '../src/sim/actions';
 import { crewMember, headCount, moraleFactor, moraleTarget, onShift, opsRoomTemp, roomHeatFactor, scaleEffect, staffEfficiency, staffSpots, staffWage, teamFactor } from '../src/sim/crew';
-import { computeSnapshot, createNewGame, electricityPrice, runTicks, technicianMinutes } from '../src/sim/engine';
+import { computeSnapshot, createNewGame, electricityPrice, lockedRooms, runTicks, technicianMinutes } from '../src/sim/engine';
 import { guardCatches } from '../src/sim/hazards';
 import { cellIndex } from '../src/sim/grid';
 import { parseSave, serializeSave } from '../src/sim/save';
@@ -342,4 +343,71 @@ test('iki güvenlik görevlisi kamerasız odada da hırsızı kesin yakalar', ()
   assert.equal(guardCatches(1, true, 0.99), true, 'kamera varsa tek görevli yeter');
   assert.equal(guardCatches(2, false, 0.99), true, 'iki görevli kamerasız odayı da tutar');
   assert.equal(guardCatches(0, true, 0), false, 'görevli yoksa kimse yakalamaz');
+});
+
+test('sahnede devriye: güvenlik görevlisi açık odaları sırayla dolaşır, kilitli odaya ve dolu kareye girmez', () => {
+  let s = must(hireStaff(facility(), 'guvenlik'));
+  const blocked = blockedCells(s.objects);
+  const visited = new Set<string>();
+  for (let hour = 0; hour < 24; hour++) {
+    const spot = staffSpots(at(s, hour))[0]!;
+    assert.equal(spot.key, 'guvenlik#1');
+    assert.equal(spot.pose, 'work', 'devriyede ayaktadır');
+    assert.ok(spot.cell, `saat ${hour}: devriye noktası bir karedir`);
+    assert.equal(spot.objectId, -1);
+    const room = roomAt(spot.cell.x, spot.cell.z);
+    assert.ok(room, 'devriye noktası bir odanın içindedir');
+    assert.equal(lockedRooms(s).includes(room.id), false, `kilitli odaya girilmez (${room.id})`);
+    assert.equal(roomFloor(room), 0, 'masasının olduğu katta dolaşır');
+    assert.equal(blocked.has(spot.cell.z * CONFIG.grid.w + spot.cell.x), false, 'dolu kareye basmaz');
+    visited.add(room.id);
+  }
+  assert.deepEqual([...visited].sort(), ['enerji', 'operasyon', 'sunucu'], 'bir günde açık üç odanın hepsine uğrar');
+  // Devriye noktası iki oyun saatinde bir değişir.
+  assert.deepEqual(staffSpots(at(s, 4))[0]!.cell, staffSpots({ ...s, minute: 4 * 60 + CREW.patrolMinutes - 10 })[0]!.cell);
+  assert.notDeepEqual(staffSpots(at(s, 4))[0]!.cell, staffSpots({ ...s, minute: 4 * 60 + CREW.patrolMinutes })[0]!.cell);
+  // Yeni açılan salon devriyeye eklenir.
+  const open = { ...s, unlocked: ['sunucu2'] };
+  const rooms = new Set<string>();
+  for (let hour = 0; hour < 24; hour++) rooms.add(roomAt(staffSpots(at(open, hour))[0]!.cell!.x, staffSpots(at(open, hour))[0]!.cell!.z)!.id);
+  assert.ok(rooms.has('sunucu2'));
+  // İkinci görevli aynı anda başka bir odadadır.
+  s = must(hireStaff(s, 'guvenlik'));
+  const pair = staffSpots(at(s, 6));
+  assert.deepEqual(pair.map((p) => p.key), ['guvenlik#1', 'guvenlik#2']);
+  assert.notDeepEqual(pair[0]!.cell, pair[1]!.cell);
+  // Vardiya dışındaki görevli görünmez.
+  s = must(setStaffShift(s, 'guvenlik', 'gunduz'));
+  assert.deepEqual(staffSpots(at(s, 2)), []);
+});
+
+test('sahnede enerji mühendisi: sabah ve öğleden sonra güç cihazının başında, öteki saatlerde masasında', () => {
+  const s = must(hireStaff(facility(), 'enerji'));
+  const pdu = s.objects.find((o) => o.type === 'pdu_l')!;
+  const desk = s.objects.find((o) => o.type === 'desk')!;
+  assert.deepEqual(staffSpots(at(s, 8)).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']]);
+  const round = staffSpots(at(s, 10))[0]!;
+  assert.deepEqual([round.objectId, round.pose], [pdu.id, 'work']);
+  assert.ok(Math.abs(round.local[1]) > 0.5, 'cihazın önünde durur, içinde değil');
+  assert.deepEqual(staffSpots(at(s, 13)).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']]);
+  assert.deepEqual(staffSpots(at(s, 16)).map((p) => [p.objectId, p.pose]), [[pdu.id, 'work']]);
+  const noPower = { ...s, objects: s.objects.filter((o) => o.id !== pdu.id) };
+  assert.deepEqual(staffSpots(at(noPower, 10)).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']], 'güç cihazı yoksa masasında kalır');
+});
+
+test('sahnede teknisyen ekibi: iki arıza varsa iki teknisyen ayrı raflara gider', () => {
+  let s = moreDesks(facility(), 2);
+  s = must(placeObject(s, 'rack_l', 7, 8, 0));
+  s = add(s, s.objects.at(-1)!.id, 'bal', 1);
+  s = must(hireStaff(must(hireStaff(s, 'teknisyen')), 'teknisyen'));
+  const [rackA, rackB] = s.objects.filter((o) => o.type === 'rack_l');
+  const desks = s.objects.filter((o) => o.type === 'desk').map((o) => o.id);
+  const job = (id: number, rack: typeof rackA): GameState['incidents'][number] => ({ id, part: 'fan', rackId: rack!.id, serverId: rack!.servers[0]!.id, startedMinute: 0, failed: true, diagnosed: true, technicianEta: 200 });
+  const two = staffSpots({ ...s, incidents: [job(1, rackA), job(2, rackB)] });
+  assert.deepEqual(two.map((p) => [p.key, p.objectId, p.pose]), [['teknisyen#1', rackA!.id, 'work'], ['teknisyen#2', rackB!.id, 'work']]);
+  const one = staffSpots({ ...s, incidents: [job(1, rackB)] });
+  assert.deepEqual(one.map((p) => [p.key, p.objectId, p.pose]), [['teknisyen#1', rackB!.id, 'work'], ['teknisyen#2', desks[1], 'sit']]);
+  // Aynı raftaki iki arızaya tek teknisyen bakar; öteki masasında kalır.
+  const same = staffSpots({ ...s, incidents: [job(1, rackA), job(2, rackA)] });
+  assert.deepEqual(same.map((p) => [p.key, p.objectId]), [['teknisyen#1', rackA!.id], ['teknisyen#2', desks[1]]]);
 });

@@ -466,6 +466,10 @@ export const CREW = {
   /** Moral bu değerin altında bu kadar oyun saati kalırsa çalışan istifa eder. */
   quitBelow: 8,
   quitAfterHours: 12,
+  /** Sahne: güvenlik görevlisi bu kadar oyun dakikasında bir sonraki odaya geçer. */
+  patrolMinutes: 120,
+  /** Sahne: enerji mühendisinin güç cihazlarını denetlediği saat aralıkları [başlangıç, bitiş). */
+  inspectHours: [[9, 11], [15, 17]],
 } as const;
 /**
  * Felaketler: yangın, su baskını, DDoS saldırısı ve hırsızlık. Kendi rastgele akışını kullanır (oyunun ana akışından sayı tüketmez).

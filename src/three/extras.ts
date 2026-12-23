@@ -4,8 +4,10 @@
  * Oyun durumuna dokunmaz; yalnızca verilen durumu gösterir.
  */
 import * as THREE from 'three';
-import { CONFIG, objectDef, type StaffRole } from '../sim/config';
+import { CONFIG, floorOf, objectDef, type StaffRole } from '../sim/config';
 import { staffSpots } from '../sim/crew';
+import { blockedCells, findPath, simplifyPath } from '../sim/paths';
+import { cellCenter, cellFromWorld } from './layout';
 import { hasResearch, sunFactor } from '../sim/research';
 import type { Snapshot } from '../sim/engine';
 import type { GameState, PlacedObject } from '../sim/types';
@@ -24,6 +26,8 @@ interface Figure {
   sitLegs: THREE.Object3D;
   body: THREE.Object3D;
   target: THREE.Vector3;
+  /** Hedefe giden yolun kalan dönüş noktaları (sonuncusu hedefin kendisidir). */
+  path: THREE.Vector3[];
   facing: number;
   rest: 'sit' | 'work';
   pose: Pose;
@@ -31,7 +35,8 @@ interface Figure {
 }
 
 export interface ExtrasInfo {
-  figures: { role: string; x: number; z: number; pose: Pose }[];
+  /** `waypoints`: figürün hedefine varmadan önce geçeceği kalan dönüş noktası sayısı. */
+  figures: { role: string; x: number; z: number; pose: Pose; waypoints: number }[];
   solar: boolean;
   solarPanels: number;
   yard: boolean;
@@ -178,7 +183,7 @@ export class SceneExtras {
     add(sitLegs, this.box, this.trousers, [0.11, 0.5, 0.11], [0.085, 0.25, -0.34]);
     root.add(body, standLegs, sitLegs);
     this.staff.add(root);
-    return { role, root, body, standLegs, sitLegs, target: new THREE.Vector3(), facing: 0, rest: 'sit', pose: 'sit', phase: Math.random() * 6 };
+    return { role, root, body, standLegs, sitLegs, target: new THREE.Vector3(), path: [], facing: 0, rest: 'sit', pose: 'sit', phase: Math.random() * 6 };
   }
 
   private applyPose(f: Figure, pose: Pose): void {
@@ -191,16 +196,28 @@ export class SceneExtras {
 
   /**
    * Durumu sahneye yansıtır. `matrixOf`, bir nesnenin sahnedeki yerini ve yönünü verir.
-   * `isShown`: nesne gösterilen katta mı (başka kattaki masada oturan çalışan çizilmez); `ground`: zemin kat mı (avlu yalnızca orada görünür).
+   * `floor`: gösterilen kat (başka kattaki çalışan çizilmez; avlu yalnızca zemin katta görünür).
+   * Hedefi değişen çalışan oraya yürüyerek gider: yol duvarlardan yalnızca kapılardan geçer ve nesnelerin çevresinden dolaşır.
    */
   sync(
-    state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number,
-    isShown: (obj: PlacedObject) => boolean = () => true, ground = true,
+    state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number, floor = 0,
   ): void {
+    const ground = floor === 0;
     const seen = new Set<string>();
+    let blocked: Set<number> | null = null;
+    const next = new THREE.Vector3();
     for (const spot of staffSpots(state)) {
-      const obj = state.objects.find((o) => o.id === spot.objectId);
-      if (!obj || !isShown(obj)) continue;
+      let facing = 0;
+      if (spot.cell) {
+        if (floorOf(spot.cell.x) !== floor) continue;
+        const c = cellCenter(spot.cell.x, spot.cell.z);
+        next.set(c.x, 0, c.z);
+      } else {
+        const obj = state.objects.find((o) => o.id === spot.objectId);
+        if (!obj || floorOf(obj.x) !== floor) continue;
+        next.set(spot.local[0], 0, spot.local[1]).applyMatrix4(matrixOf(obj));
+        facing = angleOf(obj);
+      }
       seen.add(spot.key);
       let f = this.figures.get(spot.key);
       const fresh = !f;
@@ -208,14 +225,25 @@ export class SceneExtras {
         f = this.makeFigure(spot.role);
         this.figures.set(spot.key, f);
       }
-      f.target.set(spot.local[0], 0, spot.local[1]).applyMatrix4(matrixOf(obj));
-      f.facing = angleOf(obj);
+      const moved = fresh || f.target.distanceToSquared(next) > 0.0025;
+      f.target.copy(next);
+      f.facing = facing;
       f.rest = spot.pose;
       if (fresh) {
         // Yeni görünen çalışan doğrudan yerinde belirir.
         f.root.position.copy(f.target);
         f.root.rotation.y = f.facing;
+        f.path = [];
         this.applyPose(f, f.rest);
+      } else if (moved) {
+        blocked ??= blockedCells(state.objects);
+        f.path = this.route(f.root.position, f.target, floor, blocked) ?? [];
+        if (f.path.length === 0) {
+          // Yürünebilir yol yoksa (hedef kapalı kalmışsa) çalışan duvardan geçmez; yerinde belirir.
+          f.root.position.copy(f.target);
+          f.root.rotation.y = f.facing;
+          this.applyPose(f, f.rest);
+        }
       }
     }
     for (const [key, f] of this.figures) {
@@ -236,24 +264,53 @@ export class SceneExtras {
     this.lamp.color.setHex(this.running ? 0x4ade80 : snap.power.outage && hasGenerator ? 0xffb547 : 0x3a4658);
   }
 
+  /** `from` konumundan `to` konumuna yürüme yolu: dönüş noktaları (dünya koordinatı), sonuncusu `to`. Yol yoksa null. */
+  private route(from: THREE.Vector3, to: THREE.Vector3, floor: number, blocked: ReadonlySet<number>): THREE.Vector3[] | null {
+    const a = cellFromWorld(from.x, from.z, floor);
+    const b = cellFromWorld(to.x, to.z, floor);
+    if (!a || !b) return null;
+    const cells = findPath(a, b, blocked);
+    if (!cells) return null;
+    const points = simplifyPath(cells).slice(1, -1).map((c) => {
+      const w = cellCenter(c.x, c.z);
+      return new THREE.Vector3(w.x, 0, w.z);
+    });
+    points.push(to.clone());
+    return points;
+  }
+
   /** Her karede: yürüyen çalışanları ilerletir, egzoz dumanını oynatır. */
   tick(dt: number, time: number, reducedMotion: boolean): void {
     for (const f of this.figures.values()) {
-      const dx = f.target.x - f.root.position.x;
-      const dz = f.target.z - f.root.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.03 && !reducedMotion) {
-        if (f.pose !== 'walk') this.applyPose(f, 'walk');
-        const step = Math.min(dist, WALK_SPEED * dt);
+      if (reducedMotion && f.path.length > 0) f.path = [];
+      let budget = WALK_SPEED * dt;
+      let walked = false;
+      while (f.path.length > 0 && budget > 0) {
+        const point = f.path[0] as THREE.Vector3;
+        const dx = point.x - f.root.position.x;
+        const dz = point.z - f.root.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.03) {
+          f.path.shift();
+          continue;
+        }
+        const step = Math.min(dist, budget);
         f.root.position.x += (dx / dist) * step;
         f.root.position.z += (dz / dist) * step;
         f.root.rotation.y = Math.atan2(-dx, -dz);
+        budget -= step;
+        walked = true;
+        if (step >= dist) f.path.shift();
+      }
+      if (f.path.length > 0 || walked) {
+        if (f.pose !== 'walk') this.applyPose(f, 'walk');
         // Adım: bacaklar sırayla öne arkaya salınır.
         const swing = Math.sin(time * 9 + f.phase) * 0.5;
         const legs = f.standLegs.children;
         if (legs[0]) legs[0].rotation.x = swing;
         if (legs[1]) legs[1].rotation.x = -swing;
-      } else if (f.pose !== f.rest || dist > 0.03) {
+      }
+      if (f.path.length === 0 && (f.pose !== f.rest || f.root.position.distanceToSquared(f.target) > 0.0009)) {
         f.root.position.copy(f.target);
         f.root.rotation.y = f.facing;
         for (const leg of f.standLegs.children) leg.rotation.x = 0;
@@ -274,7 +331,7 @@ export class SceneExtras {
   /** Test ve tanılama için. */
   info(): ExtrasInfo {
     return {
-      figures: [...this.figures.values()].map((f) => ({ role: f.role, x: Math.round(f.root.position.x * 100) / 100, z: Math.round(f.root.position.z * 100) / 100, pose: f.pose })),
+      figures: [...this.figures.values()].map((f) => ({ role: f.role, x: Math.round(f.root.position.x * 100) / 100, z: Math.round(f.root.position.z * 100) / 100, pose: f.pose, waypoints: f.path.length })),
       solar: this.solar.visible,
       solarPanels: this.solar.visible ? this.panelCount : 0,
       yard: this.yard.visible,

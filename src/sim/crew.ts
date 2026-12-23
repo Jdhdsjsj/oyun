@@ -9,10 +9,11 @@
  * - Aynı işe birden çok kişi alınabilir (ekip). Maaş düzeyi, vardiya ve moral ekip içindir; etki ekip büyüdükçe azalan verimle artar.
  * Buradaki her şey saf fonksiyondur; durum yalnızca `stepCrew` içinde, verilen kopya üzerinde değişir.
  */
-import { CONFIG, CREW, objectDef, ROOMS, STAFF, TICK_DAYS, TICK_HOURS, type StaffRole } from './config';
+import { CONFIG, CREW, floorOf, objectDef, roomAt, roomFloor, ROOMS, STAFF, TICK_DAYS, TICK_HOURS, type StaffRole } from './config';
 import { cellIndex } from './grid';
 import { clamp, safe } from './num';
-import type { CrewMember, GameState } from './types';
+import { blockedCells, nearestFree } from './paths';
+import type { CrewMember, GameState, PlacedObject } from './types';
 
 export function newCrewMember(): CrewMember {
   return { morale: CREW.startMorale, pay: 'normal', shift: 'tam', lowTicks: 0, bonusDay: 0 };
@@ -150,28 +151,63 @@ export function removeOne(state: GameState, role: StaffRole): void {
 // Sahnedeki çalışanlar
 // ---------------------------------------------------------------------------------------------
 
-/** Bir çalışanın sahnede durduğu yer: bağlı olduğu nesne ve o nesnenin yerel eksenlerindeki konumu [x, z]. */
+/** Bir çalışanın sahnede durduğu yer: bağlı olduğu nesne ve o nesnenin yerel eksenlerindeki konumu [x, z]; ya da doğrudan bir kare. */
 export interface StaffSpot {
   /** Kişinin kimliği: rol ve ekip içindeki sırası (`teknisyen#2`). */
   key: string;
   role: StaffRole;
+  /** Yanında durulan nesne; devriye noktasında −1. */
   objectId: number;
   local: [number, number];
-  /** sit: masasında oturuyor; work: bir rafın başında çalışıyor. */
+  /** Devriye noktası: çalışan bu karenin ortasında durur (nesneye bağlı değildir). */
+  cell?: { x: number; z: number };
+  /** sit: masasında oturuyor; work: ayakta (bir cihazın başında ya da devriyede). */
   pose: 'sit' | 'work';
 }
 
 /** Masadaki sandalyenin masaya göre yeri (masa modeliyle aynı). */
 const SEAT: [number, number] = [0, 0.26];
 
+type SpotView = Pick<GameState, 'staff' | 'crew' | 'objects' | 'incidents' | 'techRackId' | 'minute'> & Partial<Pick<GameState, 'unlocked'>>;
+
+/** Bir cihazın önünde durulan yer (cihazın yerel eksenlerinde). */
+function frontOf(obj: PlacedObject): [number, number] {
+  return [0, (objectDef(obj.type)?.d ?? 1) / 2 + 0.42];
+}
+
+/** Verilen kattaki açık odaların her biri için bir devriye noktası: odanın ortasına en yakın boş kare. */
+function patrolPoints(state: SpotView, floor: number): { x: number; z: number }[] {
+  const blocked = blockedCells(state.objects);
+  const open = Array.isArray(state.unlocked) ? state.unlocked : [];
+  const points: { x: number; z: number }[] = [];
+  for (const room of ROOMS) {
+    if (roomFloor(room) !== floor || (room.price !== undefined && !open.includes(room.id))) continue;
+    const free = nearestFree({ x: Math.floor((room.x0 + room.x1) / 2), z: Math.floor((room.z0 + room.z1) / 2) }, blocked);
+    if (free && roomAt(free.x, free.z)?.id === room.id) points.push(free);
+  }
+  return points;
+}
+
 /**
- * Vardiyadaki çalışanların sahnedeki yerleri. Her çalışan, işe alınma sırasına göre bir masaya oturur;
- * bakım teknisyeni çağrıldığı arızanın ya da atandığı rafın başındadır. Masası olmayan ya da vardiyası bitmiş çalışan görünmez.
+ * Vardiyadaki çalışanların sahnedeki yerleri. Her çalışan, işe alınma sırasına göre bir masaya oturur. İşi gereği masasından kalkanlar:
+ * bakım teknisyenleri çağrıldıkları arızanın (ilki ayrıca atandığı rafın) başındadır, güvenlik görevlileri açık odaları sırayla dolaşır,
+ * enerji mühendisi sabah ve öğleden sonra güç cihazlarını denetler. Masası olmayan ya da vardiyası bitmiş çalışan görünmez.
  */
-export function staffSpots(state: Pick<GameState, 'staff' | 'crew' | 'objects' | 'incidents' | 'techRackId' | 'minute'>): StaffSpot[] {
+export function staffSpots(state: SpotView): StaffSpot[] {
   const desks = state.objects.filter((o) => objectDef(o.type)?.kind === 'desk').sort((a, b) => a.id - b.id);
   const spots: StaffSpot[] = [];
   const seen: Partial<Record<StaffRole, number>> = {};
+  // Açık işler: teknisyen çağrılmış arızaların rafları (aynı rafa tek kişi bakar).
+  const jobRacks: PlacedObject[] = [];
+  for (const incident of state.incidents ?? []) {
+    if (incident.technicianEta === null) continue;
+    const rack = state.objects.find((o) => o.id === incident.rackId && objectDef(o.type)?.kind === 'rack');
+    if (rack && !jobRacks.includes(rack)) jobRacks.push(rack);
+  }
+  const hour = Math.floor((Math.max(0, safe(state.minute)) % 1440) / 60);
+  const inspecting = CREW.inspectHours.some(([from, to]) => hour >= (from as number) && hour < (to as number));
+  const patrolStep = Math.floor(Math.max(0, safe(state.minute)) / CREW.patrolMinutes);
+  const patrols = new Map<number, { x: number; z: number }[]>();
   (state.staff ?? []).forEach((role, index) => {
     const nth = (seen[role] ?? 0) + 1;
     seen[role] = nth;
@@ -179,12 +215,35 @@ export function staffSpots(state: Pick<GameState, 'staff' | 'crew' | 'objects' |
     if (!onShift(crewMember(state, role), state.minute)) return;
     const desk = desks[index];
     if (!desk) return;
-    // Arızaya ya da atanan rafa ekipten bir teknisyen gider; ötekiler masasında kalır.
-    if (role === 'teknisyen' && nth === 1) {
-      const job = state.incidents.find((i) => i.technicianEta !== null);
-      const rack = state.objects.find((o) => o.id === (job ? job.rackId : state.techRackId) && objectDef(o.type)?.kind === 'rack');
+    const floor = floorOf(desk.x);
+    if (role === 'teknisyen') {
+      // Her açık işe ekipten bir teknisyen gider; işi olmayan ilk teknisyen bakıma atandığı raftadır.
+      const assigned = nth === 1 ? state.objects.find((o) => o.id === state.techRackId && objectDef(o.type)?.kind === 'rack') : undefined;
+      const rack = jobRacks[nth - 1] ?? assigned;
       if (rack) {
-        spots.push({ key, role, objectId: rack.id, local: [0, (objectDef(rack.type)?.d ?? 1) / 2 + 0.42], pose: 'work' });
+        spots.push({ key, role, objectId: rack.id, local: frontOf(rack), pose: 'work' });
+        return;
+      }
+    }
+    if (role === 'guvenlik') {
+      let points = patrols.get(floor);
+      if (!points) {
+        points = patrolPoints(state, floor);
+        patrols.set(floor, points);
+      }
+      const cell = points.length > 0 ? points[(patrolStep + nth - 1) % points.length] : undefined;
+      if (cell) {
+        spots.push({ key, role, objectId: -1, local: [0, 0], cell: { ...cell }, pose: 'work' });
+        return;
+      }
+    }
+    if (role === 'enerji' && inspecting) {
+      const devices = state.objects
+        .filter((o) => floorOf(o.x) === floor && ['pdu', 'ups', 'generator'].includes(objectDef(o.type)?.kind ?? ''))
+        .sort((a, b) => a.id - b.id);
+      const device = devices[nth - 1];
+      if (device) {
+        spots.push({ key, role, objectId: device.id, local: frontOf(device), pose: 'work' });
         return;
       }
     }

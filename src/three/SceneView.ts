@@ -684,7 +684,7 @@ export class SceneView {
       this.rebuild();
     }
     this.updateDynamicInfo();
-    this.extras.sync(full, snap, objectMatrix, (obj) => rotationAngle(obj.rot), (obj) => floorOf(obj.x) === this.floor, this.floor === 0);
+    this.extras.sync(full, snap, objectMatrix, (obj) => rotationAngle(obj.rot), this.floor);
     if (this.selectedId !== null && !state.objects.some((o) => o.id === this.selectedId)) this.selectedId = null;
     this.updateSelection();
     this.pointerDirty = true;
