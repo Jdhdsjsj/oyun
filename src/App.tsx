@@ -14,8 +14,10 @@ import { desktopUpdate, type AutoUpdateState } from './game/desktop';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
 import { HazardBanner, InboxModal, ProgressModal, ResearchModal } from './ui/Extras';
-import { CAREER_STAGES } from './sim/progress';
+import { CAREER_STAGES, stageBrief } from './sim/progress';
 import { createNewGame, dayOf, objectLabel } from './sim/engine';
+import { createScenarioGame } from './sim/scenario-setup';
+import { findScenario, SCENARIOS } from './sim/scenarios';
 import { kw, money, percent, signedMoney, temp } from './sim/format';
 import { canAfford } from './sim/num';
 import { parseSave, serializeSave } from './sim/save';
@@ -41,6 +43,7 @@ type Dialog =
   | { kind: 'start' }
   | { kind: 'remove'; id: number }
   | { kind: 'newGame' }
+  | { kind: 'scenario'; title: string; result: 'kazanildi' | 'kaybedildi'; day: number }
   | { kind: 'overwrite'; slot: Slot }
   | { kind: 'deleteSave'; slot: Slot }
   | { kind: 'won' }
@@ -114,6 +117,7 @@ export function App(): ReactElement {
   const [newName, setNewName] = useState('Servercore Veri Merkezi');
   const [newMode, setNewMode] = useState<GameMode>('kariyer');
   const [newDifficulty, setNewDifficulty] = useState<Difficulty>('normal');
+  const [newScenario, setNewScenario] = useState<string>('');
   const ambience = useRef<Ambience | null>(null);
 
   const sceneRef = useRef<SceneView | null>(null);
@@ -168,8 +172,9 @@ export function App(): ReactElement {
       else if (e.kind === 'won') setDialog({ kind: 'won' });
       else if (e.kind === 'stage') {
         const next = CAREER_STAGES[e.index + 1];
-        if (!e.final) pushToast('success', `Hedef tamamlandı: ${e.title}.${next ? ` Sıradaki hedef: ${next.title} (${next.cpu} çekirdek, %${next.reputation} memnuniyet).` : ''}`);
+        if (!e.final) pushToast('success', `Hedef tamamlandı: ${e.title}.${next ? ` Sıradaki hedef: ${next.title} (${stageBrief(next)}).` : ' Bütün hedefler tamam.'}`);
       } else if (e.kind === 'achievement') pushToast('success', `Başarım kazanıldı: ${e.title}.`);
+      else if (e.kind === 'scenario') setDialog({ kind: 'scenario', title: e.title, result: e.result, day: e.day });
       else if (e.kind === 'bankrupt') setDialog({ kind: 'bankrupt' });
       else if (e.kind === 'dayEnd') {
         setDayCard(e.report);
@@ -411,7 +416,11 @@ export function App(): ReactElement {
   }, []);
 
   const startNewGame = useCallback(() => {
-    store.replace(createNewGame(randomSeed(), { mode: newMode, difficulty: newDifficulty, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
+    const companyName = newName.trim() || 'Servercore Veri Merkezi';
+    // Senaryo seçildiyse mod ve zorluk senaryodan gelir.
+    store.replace(findScenario(newScenario)
+      ? createScenarioGame(randomSeed(), newScenario, { companyName })
+      : createNewGame(randomSeed(), { mode: newMode, difficulty: newDifficulty, companyName }));
     setPlacement(null);
     setSelectedId(null);
     setFloor(0);
@@ -421,7 +430,7 @@ export function App(): ReactElement {
     setDialog(null);
     setTutorialHidden(false);
     sceneRef.current?.resetCamera();
-  }, [store, newMode, newDifficulty, newName]);
+  }, [store, newMode, newDifficulty, newName, newScenario]);
 
   const doSave = useCallback((slot: Slot) => {
     const saved = writeSlot(slot, store.state);
@@ -533,6 +542,7 @@ export function App(): ReactElement {
   const removing = dialog?.kind === 'remove' ? state.objects.find((o) => o.id === dialog.id) : undefined;
   const placingDef = placement ? OBJECTS[placement.type] : null;
   // Bu oyunun elle kaydı (varsa) ve üzerine yazılması / silinmesi istenen yuva.
+  const pickedScenario = findScenario(newScenario);
   const ownSave = slots.find((s) => isManualSlot(s.slot) && s.read.status === 'ok' && s.read.state.runId === state.runId);
   const askedSlot = dialog?.kind === 'overwrite' || dialog?.kind === 'deleteSave' ? slots.find((s) => s.slot === dialog.slot) : undefined;
 
@@ -707,17 +717,35 @@ export function App(): ReactElement {
             <label htmlFor="new-name">Şirket adı</label>
             <input id="new-name" value={newName} maxLength={32} onChange={(e) => setNewName(e.target.value)} />
           </div>
-          <div className="hint-levels" role="radiogroup" aria-label="Oyun modu">
-            <button type="button" role="radio" aria-checked={newMode === 'kariyer'} className={`seg${newMode === 'kariyer' ? ' is-on' : ''}`} data-mode="kariyer" onClick={() => setNewMode('kariyer')}>Kariyer</button>
-            <button type="button" role="radio" aria-checked={newMode === 'serbest'} className={`seg${newMode === 'serbest' ? ' is-on' : ''}`} data-mode="serbest" onClick={() => setNewMode('serbest')}>Serbest</button>
+          <div className="field">
+            <label htmlFor="new-scenario">Senaryo</label>
+            <select id="new-scenario" data-scenario-select value={newScenario} onChange={(e) => setNewScenario(e.target.value)}>
+              <option value="">Senaryo yok: olağan oyun</option>
+              {SCENARIOS.map((sc) => <option key={sc.id} value={sc.id}>{sc.title} ({sc.days} gün)</option>)}
+            </select>
           </div>
-          <p className="note">{newMode === 'kariyer' ? 'Kariyer: sınırlı bütçe, iflas ve hedef var.' : 'Serbest: para sınırsız, iflas yok. Sistemleri rahatça denemek için.'}</p>
-          <div className="hint-levels" role="radiogroup" aria-label="Zorluk">
-            {DIFFICULTY_IDS.map((id) => (
-              <button key={id} type="button" role="radio" aria-checked={newDifficulty === id} className={`seg${newDifficulty === id ? ' is-on' : ''}`} data-difficulty={id} onClick={() => setNewDifficulty(id)}>{DIFFICULTIES[id].label}</button>
-            ))}
-          </div>
-          <p className="note">Zorluk: {newMode === 'serbest' ? `${DIFFICULTIES[newDifficulty].hint.replace(/^[^.]*\.\s*/, '')} Serbest modda para zaten sınırsız.` : DIFFICULTIES[newDifficulty].hint}</p>
+          {pickedScenario ? (
+            <div className="scenario-box" data-scenario-info={pickedScenario.id}>
+              <p>{pickedScenario.story}</p>
+              <span className="plan-meta">Hedef: {stageBrief(pickedScenario.goals)} · süre {pickedScenario.days} gün · başlangıç {money(pickedScenario.startMoney)}</span>
+              <span className="plan-meta">İpucu: {pickedScenario.tip}</span>
+              <span className="plan-meta">Senaryoda mod ve zorluk senaryodan gelir.</span>
+            </div>
+          ) : (
+            <>
+            <div className="hint-levels" role="radiogroup" aria-label="Oyun modu">
+              <button type="button" role="radio" aria-checked={newMode === 'kariyer'} className={`seg${newMode === 'kariyer' ? ' is-on' : ''}`} data-mode="kariyer" onClick={() => setNewMode('kariyer')}>Kariyer</button>
+              <button type="button" role="radio" aria-checked={newMode === 'serbest'} className={`seg${newMode === 'serbest' ? ' is-on' : ''}`} data-mode="serbest" onClick={() => setNewMode('serbest')}>Serbest</button>
+            </div>
+            <p className="note">{newMode === 'kariyer' ? 'Kariyer: sınırlı bütçe, iflas ve hedef var.' : 'Serbest: para sınırsız, iflas yok. Sistemleri rahatça denemek için.'}</p>
+            <div className="hint-levels" role="radiogroup" aria-label="Zorluk">
+              {DIFFICULTY_IDS.map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={newDifficulty === id} className={`seg${newDifficulty === id ? ' is-on' : ''}`} data-difficulty={id} onClick={() => setNewDifficulty(id)}>{DIFFICULTIES[id].label}</button>
+              ))}
+            </div>
+            <p className="note">Zorluk: {newMode === 'serbest' ? `${DIFFICULTIES[newDifficulty].hint.replace(/^[^.]*\.\s*/, '')} Serbest modda para zaten sınırsız.` : DIFFICULTIES[newDifficulty].hint}</p>
+            </>
+          )}
           <ul className="plain">
             <li>
               {ownSave?.read.status === 'ok'
@@ -749,6 +777,24 @@ export function App(): ReactElement {
         </Confirm>
       )}
 
+      {dialog?.kind === 'scenario' && (
+        <Modal
+          title={dialog.result === 'kazanildi' ? 'Senaryo tamamlandı' : 'Senaryo başarısız'} size="sm" alert
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setDialog({ kind: 'newGame' })}>Yeni oyun</button>
+              <button type="button" className="btn btn-primary" onClick={() => setDialog(null)} data-autofocus>Oynamaya devam et</button>
+            </>
+          }
+        >
+          <p className={`callout ${dialog.result === 'kazanildi' ? 'tone-good' : 'tone-danger'}`} data-scenario-dialog={dialog.result}>
+            {dialog.result === 'kazanildi' ? <IconCheck /> : <IconWarn />}
+            <span>{dialog.result === 'kazanildi' ? `"${dialog.title}" senaryosunu ${dialog.day}. günde tamamladın.` : `"${dialog.title}" senaryosunda hedef süresinde tutturulamadı.`}</span>
+          </p>
+          <p>{dialog.result === 'kazanildi' ? 'Tesisi büyütmeye devam edebilir ya da başka bir senaryo deneyebilirsin.' : 'Tesisi işletmeye devam edebilir ya da senaryoyu yeniden deneyebilirsin.'}</p>
+        </Modal>
+      )}
+
       {dialog?.kind === 'won' && (
         <Modal
           title="Hedefe ulaştın" size="sm" alert
@@ -760,7 +806,7 @@ export function App(): ReactElement {
           }
         >
           <p className="callout tone-good"><IconCheck /><span>Tesisin {CONFIG.goals.cpu} çekirdek kapasiteye ve %{CONFIG.goals.reputation} müşteri memnuniyetine ulaştı.</span></p>
-          <p>Gün {snap.day}: {snap.nominal.cpu} çekirdek çalışıyor, memnuniyet {percent(state.reputation / 100)}, kasa {money(state.money)}. Tesisi büyütmeye devam edebilirsin.</p>
+          <p>Gün {snap.day}: {snap.nominal.cpu} çekirdek çalışıyor, memnuniyet {percent(state.reputation / 100)}, kasa {money(state.money)}. Tesisi büyütmeye devam edebilirsin: sırada büyüme hedefleri ve bölge sıralaması var (B tuşu).</p>
         </Modal>
       )}
 

@@ -1,7 +1,9 @@
 /** Ekip ayrıntıları, güvenlik özeti, araştırma ağacı, müşteri mesajları ve felaket bandı. */
 import type { ReactElement } from 'react';
 import { CREW, CUSTOMER_RULES, DIFFICULTIES, HAZARDS, OBJECTS, PAY_LEVELS, ROOMS, SHIFT_IDS, STAFF, STAFF_ROLES, type StaffRole } from '../sim/config';
-import { ACHIEVEMENTS, CAREER_STAGES } from '../sim/progress';
+import { ACHIEVEMENTS, CAREER_STAGES, MAIN_GOAL_INDEX, requirementItems, stageBrief } from '../sim/progress';
+import { findRival, RIVAL_RULES, standings } from '../sim/rivals';
+import { findScenario, scenarioDaysLeft } from '../sim/scenarios';
 import { crewMember, headCount, moraleLabel, onShift, staffWage } from '../sim/crew';
 import { contactOf, openComplaints, reputationTier } from '../sim/customers';
 import { dayOf, lockedRooms, type Snapshot } from '../sim/engine';
@@ -355,32 +357,86 @@ export function InboxModal({ state, actions, onClose }: { state: GameState; acti
 
 export function ProgressModal({ state, snap, onClose }: { state: GameState; snap: Snapshot; onClose: () => void }): ReactElement {
   const total = CAREER_STAGES.length;
+  const table = standings(state, snap.nominal);
+  const mine = table.find((row) => row.player);
+  const market = state.rivals.market;
+  const scenario = findScenario(state.scenario?.id);
+  const left = scenarioDaysLeft(state);
   return (
     <Modal title="Hedefler ve başarımlar" onClose={onClose} size="lg">
       <p className="note">
-        {state.mode === 'serbest' ? 'Serbest mod' : `Kariyer modu, zorluk: ${DIFFICULTIES[state.difficulty].label}`}. Hedefler sırayla açılır; her birinde hem kapasite hem memnuniyet koşulu tutmalıdır.
+        {state.mode === 'serbest' ? 'Serbest mod' : `Kariyer modu, zorluk: ${DIFFICULTIES[state.difficulty].label}`}. Hedefler sırayla açılır; her birinde bütün koşullar birlikte tutmalıdır. Dördüncü hedef oyunun ana hedefidir; sonrakiler büyüme hedefleridir.
       </p>
+      {scenario && state.scenario && (
+        <section className={`scenario-box is-${state.scenario.result}`} data-scenario={scenario.id} data-scenario-result={state.scenario.result}>
+          <h3 className="sub">Senaryo: {scenario.title}</h3>
+          <p>{scenario.story}</p>
+          <div className="stage-meters">
+            {requirementItems(scenario.goals, state, snap.nominal).map((item) => (
+              <Meter key={item.key} value={item.ratio} tone={item.ok ? 'good' : 'accent'} label={item.label} text={`${item.label}: ${item.have} / ${item.need}`} />
+            ))}
+          </div>
+          <span className="plan-meta" data-scenario-status>
+            {state.scenario.result === 'suruyor'
+              ? `Süre ${scenario.days} gün; kalan ${left} gün. Hedef: ${stageBrief(scenario.goals)}.`
+              : state.scenario.result === 'kazanildi'
+                ? `Tamamlandı: ${state.scenario.resultDay}. günde hedefe ulaşıldı.`
+                : 'Başarısız: süre doldu ya da tesis iflas etti. Tesisi işletmeye devam edebilirsin.'}
+          </span>
+          <span className="plan-meta">İpucu: {scenario.tip}</span>
+        </section>
+      )}
       <h3 className="sub">Kariyer hedefleri <span className="count">{Math.min(state.stage, total)}/{total}</span></h3>
       <ol className="stages">
         {CAREER_STAGES.map((stage, i) => {
           const status = i < state.stage ? 'done' : i === state.stage ? 'now' : 'next';
+          const items = status === 'now' ? requirementItems(stage, state, snap.nominal) : [];
           return (
             <li key={stage.title} className={`stage is-${status}`} data-stage={i} data-stage-status={status}>
               <span className="stage-mark" aria-hidden="true">{status === 'done' ? <IconCheck /> : i + 1}</span>
               <div className="stage-body">
-                <strong>{stage.title}</strong>
-                <span className="plan-meta">{stage.cpu} çekirdek kapasite · %{stage.reputation} memnuniyet{status === 'done' ? ' · tamamlandı' : ''}</span>
+                <strong>{stage.title}{i === MAIN_GOAL_INDEX ? ' (ana hedef)' : ''}</strong>
+                <span className="plan-meta">{stageBrief(stage)}{status === 'done' ? ' · tamamlandı' : ''}</span>
                 {status === 'now' && (
                   <div className="stage-meters">
-                    <Meter value={Math.min(1, snap.nominal.cpu / stage.cpu)} tone={snap.nominal.cpu >= stage.cpu ? 'good' : 'accent'} label="Kapasite" text={`${num(snap.nominal.cpu)} / ${stage.cpu} çekirdek`} />
-                    <Meter value={state.reputation / 100} mark={stage.reputation / 100} tone={state.reputation >= stage.reputation ? 'good' : 'accent'} label="Memnuniyet" text={`%${Math.round(state.reputation)}, hedef %${stage.reputation}`} />
-                    <span className="plan-meta">Şu an: {num(snap.nominal.cpu)} çekirdek, %{Math.round(state.reputation)} memnuniyet.</span>
+                    {items.map((item) => (
+                      <Meter key={item.key} value={item.ratio} tone={item.ok ? 'good' : 'accent'} label={item.label} text={`${item.label}: ${item.have} / ${item.need}`} />
+                    ))}
+                    <span className="plan-meta">Şu an: {items.map((item) => `${item.label.toLocaleLowerCase('tr-TR')} ${item.have}`).join(', ')}.</span>
                   </div>
                 )}
               </div>
             </li>
           );
         })}
+      </ol>
+      <h3 className="sub">Bölge sıralaması <span className="count" data-rank={mine?.rank ?? table.length}>{mine?.rank ?? table.length}/{table.length}</span></h3>
+      <p className="note">
+        Puan = kapasite × müşteri memnuniyeti. Rakipler her gün büyür; bölge liderine gelen teklifler %{Math.round((RIVAL_RULES.leaderBonus - 1) * 100)} daha çok öder.
+        Rakip arızası ve fiyat kırma gibi piyasa olayları {RIVAL_RULES.marketFromDay}. günden sonra başlar.
+      </p>
+      {market && (
+        <p className={`callout ${market.factor >= 1 ? 'tone-good' : 'tone-warn'}`} data-market={market.kind}>
+          <IconWarn />
+          <span>
+            {findRival(market.rivalId)?.name ?? 'Bir rakip'} {market.kind === 'kampanya' ? 'fiyat kırdı' : 'kesinti yaşadı'}: gelen yeni teklifler %{Math.abs(Math.round((market.factor - 1) * 100))} daha {market.factor >= 1 ? 'çok' : 'az'} ödüyor (Gün {market.untilDay} başına kadar).
+          </span>
+        </p>
+      )}
+      <ol className="ranks">
+        {table.map((row) => (
+          <li key={row.id} className={`rank-row${row.player ? ' is-me' : ''}`} data-rank-row={row.id} data-rank-player={row.player ? '1' : '0'}>
+            <span className="rank-no">{row.rank}</span>
+            <span className="rank-dot" style={{ background: `#${row.color.toString(16).padStart(6, '0')}` }} aria-hidden="true" />
+            <span className="rank-name">
+              <strong>{row.name}{row.player ? ' (sen)' : ''}</strong>
+              <span className="plan-meta">{row.player ? 'Senin tesisin' : findRival(row.id)?.motto}</span>
+            </span>
+            <span className="rank-num">{num(row.cpu)} çekirdek</span>
+            <span className="rank-num">%{row.reputation}</span>
+            <span className="rank-score">{num(row.score)} puan</span>
+          </li>
+        ))}
       </ol>
       <h3 className="sub">Başarımlar <span className="count">{state.achievements.length}/{ACHIEVEMENTS.length}</span></h3>
       <ul className="ach-list">

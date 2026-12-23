@@ -101,7 +101,7 @@ try {
   // ============================================================ A) Yeni oyun: 6 adımlı kurulum
   page = await newPage();
   s = await st(page);
-  check('Yeni oyun: v5 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 5 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
+  check('Yeni oyun: v6 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 6 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
   const look = await G(page, () => ({ theme: document.documentElement.dataset.theme, scheme: getComputedStyle(document.documentElement).colorScheme, body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.querySelector('.topbar, header') ?? document.body).backgroundColor, scene: window.__servercore.scene().scene.background.getHex() }));
   check('Varsayılan arayüz tam siyahtır: sayfa zemini ve 3D sahnenin zemini siyah', look.theme === 'siyah' && look.scheme === 'dark' && look.body === 'rgb(0, 0, 0)' && look.scene === 0, JSON.stringify(look));
   check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
@@ -575,7 +575,7 @@ try {
   await page.waitForTimeout(400);
   s = await st(page);
   const v1 = JSON.parse(V1_SAVE).state;
-  check('v1 kaydı v5\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 5 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
+  check('v1 kaydı v6\'ya taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 6 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
   check('Taşınan tesis hizmet vermeye devam eder', s.service === 1 && s.income > 0 && s.unconnected === 0);
   const raw = await G(page, () => JSON.parse(localStorage.getItem('servercore.save.manual')).version);
   check('Diskteki eski kayıt yükleme sırasında değiştirilmez', raw === 1, `sürüm ${raw}`);
@@ -607,7 +607,7 @@ try {
   await page.waitForTimeout(300);
   s = await st(page);
   check('Kolay zorluk: başlangıç parası ₺22.000', s.difficulty === 'kolay' && s.money === 22000 && s.stage === 0, JSON.stringify({ d: s.difficulty, m: s.money }));
-  check('Hedef paneli ilk aşamayı gösterir', /Hedef 1\/4: İlk adım/.test(await txt(page, '[data-goal-stage]')) && /\/ 50 çekirdek/.test(await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent)), await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent.slice(-220)));
+  check('Hedef paneli ilk aşamayı gösterir', /Hedef 1\/9: İlk adım/.test(await txt(page, '[data-goal-stage]')) && /\/ 50 çekirdek/.test(await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent)), await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent.slice(-220)));
   await patch(page, (st) => { st.money = 300000; st.settings.disasters = false; });
   await place(page, 'rack_s', 4, 4);
   for (let i = 0; i < 3; i++) await page.click('.detail [data-buy-server="bal"]');
@@ -619,7 +619,7 @@ try {
   await closeModal(page);
   await runFor(page, 1200, '1');
   s = await st(page);
-  check('İlk hedef tamamlanır (72 çekirdek, %60 memnuniyet): sıradaki hedefe geçilir, kasa değişmez', s.stage === 1 && /Hedef 2\/4: Mahalle sunucusu/.test(await txt(page, '[data-goal-stage]')) && s.chronicle.includes('İlk adım'), JSON.stringify({ stage: s.stage, cpu: s.cpu, goal: await txt(page, '[data-goal-stage]') }));
+  check('İlk hedef tamamlanır (72 çekirdek, %60 memnuniyet): sıradaki hedefe geçilir, kasa değişmez', s.stage === 1 && /Hedef 2\/9: Mahalle sunucusu/.test(await txt(page, '[data-goal-stage]')) && s.chronicle.includes('İlk adım'), JSON.stringify({ stage: s.stage, cpu: s.cpu, goal: await txt(page, '[data-goal-stage]') }));
   check('Başarım kazanılır ve bildirilir: ilk sunucu', s.achievements.includes('ilk_sunucu') && /Başarım kazanıldı|Hedef tamamlandı/.test(await toasts(page)), JSON.stringify(s.achievements) + ' | ' + (await toasts(page)).slice(0, 200));
   await page.keyboard.press('Escape');
   await page.keyboard.press('b');
@@ -630,7 +630,7 @@ try {
     got: Array.from(document.querySelectorAll('[data-achievement][data-got="1"]')).map((e) => e.getAttribute('data-achievement')),
     fits: (() => { const r = document.querySelector('.modal').getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })(),
   }));
-  check('Hedefler ve başarımlar penceresi (B): dört aşama, on dört başarım, kazanılanlar işaretli', prog.stages === 'done,now,next,next' && prog.badges === 14 && prog.got.includes('ilk_sunucu') && prog.fits && /Kolay/.test(await txt(page, '.modal')), JSON.stringify(prog));
+  check('Hedefler ve başarımlar penceresi (B): dokuz aşama, yirmi bir başarım, kazanılanlar işaretli', prog.stages === 'done,now,next,next,next,next,next,next,next' && prog.badges === 21 && prog.got.includes('ilk_sunucu') && prog.fits && /Kolay/.test(await txt(page, '.modal')), JSON.stringify(prog));
   await shot(page, 'v3-01-hedefler');
   await closeModal(page);
   // Ekipler: aynı işe birden çok çalışan.
@@ -688,6 +688,81 @@ try {
   await G(page, () => window.__servercore.scene().setCamera({ x: 19, y: 7.5, z: 8.5 }, { x: 9, y: 0.6, z: -1 }));
   await page.waitForTimeout(700);
   await shot(page, 'v3-02-avlu');
+  await page.context().close();
+
+  // ============================================================ J2) Oyunun sonu: sıralama, büyüme hedefleri, senaryolar
+  page = await newPage(1440, 900);
+  await page.keyboard.press('b');
+  await page.waitForSelector('.ranks');
+  let rk = await G(page, () => ({
+    rows: Array.from(document.querySelectorAll('[data-rank-row]')).map((e) => e.getAttribute('data-rank-row')),
+    me: document.querySelector('[data-rank-player="1"]')?.querySelector('.rank-no')?.textContent,
+    count: document.querySelector('[data-rank]')?.textContent,
+    main: document.querySelector('[data-stage="3"] strong')?.textContent,
+    late: document.querySelector('[data-stage="8"] .plan-meta')?.textContent,
+    fits: (() => { const r = document.querySelector('.modal').getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })(),
+  }));
+  check('Bölge sıralaması: beş rakip ve oyuncu listelenir, yeni tesis son sıradadır', rk.rows.length === 6 && rk.rows.at(-1) === 'oyuncu' && rk.me === '6' && rk.count === '6/6' && rk.fits, JSON.stringify(rk));
+  check('Hedef listesi ana hedefi işaretler; son hedef bölge liderliğidir', /ana hedef/.test(rk.main ?? '') && /bölge liderliği/.test(rk.late ?? ''), JSON.stringify({ main: rk.main, late: rk.late }));
+  await closeModal(page);
+  // Büyük ve itibarlı tesis sıralamada yükselir; ana hedeften sonraki hedef üst kat odası ister.
+  await patch(page, (st) => { st.money = 5_000_000; st.settings.disasters = false; st.reputation = 96; st.stage = 4; st.flags.won = true; st.flags.everAccepted = true; st.power.nextOutage = 99999999; });
+  await place(page, 'pdu_l', 11, 1);
+  await place(page, 'pdu_l', 12, 1);
+  await place(page, 'rack_l', 3, 3);
+  for (let i = 0; i < 6; i++) await page.click('.detail [data-buy-server="perf"]');
+  await place(page, 'sw_s', 1, 8);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await page.waitForSelector('[data-plan="isp_m"]');
+  await page.click('[data-plan="isp_m"] button');
+  await closeModal(page);
+  s = await st(page);
+  const goalText = await G(page, () => document.querySelector('[data-goal-stage]').parentElement.textContent);
+  check('Ana hedeften sonra panel büyüme hedefini gösterir: üst kat odası koşulu görünür', /Hedef 5\/9: İki katlı tesis/.test(await txt(page, '[data-goal-stage]')) && /Üst kat odası/.test(goalText) && /Bölge sırası/.test(goalText), goalText.slice(0, 300));
+  await page.keyboard.press('b');
+  await page.waitForSelector('.ranks');
+  rk = await G(page, () => ({
+    me: Number(document.querySelector('[data-rank-player="1"]')?.querySelector('.rank-no')?.textContent),
+    meters: document.querySelectorAll('[data-stage="4"] .meter').length,
+  }));
+  check('384 çekirdek ve %96 memnuniyetle sıra yükselir; süren hedefin üç koşulu ayrı ayrı ölçülür', s.cpu === 384 && rk.me >= 2 && rk.me <= 4 && rk.meters === 3, JSON.stringify({ cpu: s.cpu, ...rk }));
+  await shot(page, 'v4-01-siralama');
+  await closeModal(page);
+  // Senaryo seçimi ve senaryo oyunu.
+  await page.keyboard.press('m');
+  await page.waitForSelector('[data-new-game]');
+  await page.click('[data-new-game]');
+  await page.waitForSelector('[data-scenario-select]');
+  const scList = await G(page, () => Array.from(document.querySelectorAll('[data-scenario-select] option')).map((o) => o.value).join());
+  check('Yeni oyun penceresinde altı senaryo seçilebilir; önce "senaryo yok" gelir', scList === ',devralinan,yapay_zeka,firtina,dar_butce,hizli,zirve', scList);
+  await page.selectOption('[data-scenario-select]', 'devralinan');
+  await page.waitForSelector('[data-scenario-info="devralinan"]');
+  const scInfo = await G(page, () => ({ text: document.querySelector('[data-scenario-info]').textContent, mode: document.querySelectorAll('[data-mode]').length, fits: (() => { const r = document.querySelector('.modal').getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })() }));
+  check('Senaryo seçilince öyküsü, hedefi ve süresi görünür; mod ve zorluk seçimi kalkar', /150 çekirdek/.test(scInfo.text) && /25 gün/.test(scInfo.text) && scInfo.mode === 0 && scInfo.fits, JSON.stringify(scInfo).slice(0, 300));
+  await shot(page, 'v4-02-senaryo-secimi');
+  await page.click('.modal .btn-danger, .modal [data-confirm]');
+  await page.waitForTimeout(400);
+  s = await st(page);
+  const scState = await G(page, () => { const st = window.__servercore.store.getSnapshot().state; return { scenario: st.scenario, rep: st.reputation, contracts: st.contracts.length, worn: st.objects.flatMap((o) => o.servers).every((v) => v.health < 80) }; });
+  check('Devralınan tesis senaryosu: ₺9.000, beş yıpranmış sunucu, iki müşteri, düşük itibar', s.money === 9000 && s.servers === 5 && scState.contracts === 2 && scState.worn && scState.rep < 50 && scState.scenario?.id === 'devralinan' && scState.scenario?.result === 'suruyor', JSON.stringify({ money: s.money, servers: s.servers, ...scState }));
+  check('Hedef panelinde senaryo ve kalan gün yazar', /Devralınan tesis · kalan 25 gün/.test(await txt(page, '[data-scenario-line]')), await txt(page, '[data-scenario-line]'));
+  await page.keyboard.press('b');
+  await page.waitForSelector('[data-scenario="devralinan"]');
+  check('Hedefler penceresi senaryonun durumunu gösterir', /kalan 25 gün/.test(await txt(page, '[data-scenario-status]')), await txt(page, '[data-scenario-status]'));
+  await shot(page, 'v4-03-senaryo');
+  await closeModal(page);
+  // Hedef tutunca senaryo kazanılır ve pencereyle bildirilir.
+  await patch(page, (st) => { st.reputation = 95; st.money = 5_000_000; st.settings.disasters = false; st.power.nextOutage = 99999999; for (const c of st.contracts) c.satisfaction = 95; });
+  await place(page, 'pdu_l', 12, 2);
+  await place(page, 'rack_l', 6, 3);
+  for (let i = 0; i < 3; i++) await page.click('.detail [data-buy-server="perf"]');
+  await page.keyboard.press('Escape');
+  await runFor(page, 300, '1');
+  await page.waitForSelector('[data-scenario-dialog]', { timeout: 8000 });
+  const scWin = await G(page, () => ({ kind: document.querySelector('[data-scenario-dialog]').getAttribute('data-scenario-dialog'), text: document.querySelector('.modal').textContent, result: window.__servercore.store.getSnapshot().state.scenario.result }));
+  check('Senaryo hedefi tutunca "Senaryo tamamlandı" penceresi açılır ve sonuç kaydedilir', scWin.kind === 'kazanildi' && /Devralınan tesis/.test(scWin.text) && scWin.result === 'kazanildi', JSON.stringify(scWin).slice(0, 300));
+  await shot(page, 'v4-04-senaryo-tamam');
   await page.context().close();
 
   // ============================================================ K) Çözünürlükler

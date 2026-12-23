@@ -163,7 +163,7 @@ test('tek katlı kayıt (v4) iki katlı düzene taşınır: zemin kat aynen kal�
   if (!loaded.ok) return;
   assert.equal(loaded.migratedFrom, 4);
   assert.equal(loaded.state.version, CONFIG.saveVersion);
-  assert.equal(CONFIG.saveVersion, 5);
+  assert.equal(CONFIG.saveVersion, 6);
   const W = CONFIG.grid.w;
   assert.equal(loaded.state.temps.length, W * 14);
   assert.equal(loaded.state.temps[3 * W + 3], 30.5);

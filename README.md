@@ -64,8 +64,10 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Felaketler ve güvenlik:** yangın, su baskını, DDoS saldırısı, hırsızlık; söndürme sistemi, pompa, güvenlik duvarı, kamera. Menüden kapatılabilir.
 - **Araştırma ağacı:** soğutma, enerji (güneş panelleri, batarya) ve donanım dalları. Güneş panelleri araştırılınca binanın dışında görünür; jeneratörün yakıt tankı ve egzoz bacası da dışarıdadır.
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
-- **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
+- **Hedefler ve başarımlar (B):** dokuz aşamalı kariyer hedefi ve 21 başarım. Dördüncü aşama oyunun ana hedefidir; sonraki beş aşama büyüme hedefleridir (üst kat, GPU, bölgede ilk üç, bütün odalar, bölge liderliği). **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **Rakipler ve bölge sıralaması (4.0.0):** beş kurgusal rakip şirket her gün büyür; sıralama puanı kapasite × müşteri memnuniyetidir. Rakipler ara sıra yeni salon açar, kesinti yaşar (iki gün boyunca gelen teklifler %10 daha çok öder) ya da fiyat kırar (üç gün boyunca %7 daha az). Piyasayı etkileyen olaylar 30. günden sonra başlar. Bölge liderine gelen teklifler %6 daha çok öder. Sıralama Hedefler penceresindedir (`B`).
+- **Senaryolar (4.0.0):** yeni oyun penceresinden seçilen altı süreli oyun: Devralınan tesis, Yapay zekâ çağı, Fırtına mevsimi, Dar bütçe, Hızlı büyüme, Zirve yarışı. Hedef süre dolmadan tutarsa senaryo kazanılır; süre dolsa da tesis işletilmeye devam edebilir.
 - **Katlar (3.3.0):** bina iki katlıdır. Sol kenardaki kat seçiciyle ya da `K` tuşuyla zemin kat ile 1. kat arasında geçilir; sahne her seferinde tek katı gösterir. 1. katta zemin katla aynı ölçüde dört oda vardır (A ve B sunucu salonu ₺26.000, enerji odası ₺12.000, ofis ₺9.000); her biri Tesis penceresinden ayrı satın alınır. Güç ve ağ bütün binada ortaktır, ısı oda oda ayrıdır.
 - **Ekipler (3.3.0):** aynı işe en çok üç kişi alınabilir. İki kişi 1,5 kat, üç kişi 1,8 kat etki eder; herkes ayrı maaş alır ve ayrı masa ister. Maaş düzeyi, vardiya ve moral ekip için ortaktır. İki güvenlik görevlisi kamerasız odada da hırsızı kesin yakalar.
 - **Büyük odalar (3.2.0):** sunucu odası ve ikinci salon 10×14, enerji odası 8×6, operasyon odası 8×8 kare. Eski kayıtlar açılır: ilk üç odadaki nesneler yerinde kalır, ikinci salondakiler salonla birlikte kayar.
@@ -104,6 +106,7 @@ Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekte
 - Jeneratörün kendisi enerji odasına kurulur; dışarıda görünen yakıt tankı ve egzoz bacasıdır.
 - Çalışan figürleri hedeflerine düz yürür; duvarların içinden geçebilirler.
 - Hedef aşamaları para ödülü vermez.
+- Rakipler ayrı tesisler olarak sahnede görünmez; yalnızca sıralama tablosunda ve bildirimlerde yer alırlar. Tamamlanan senaryoların listesi tutulmaz.
 - Sahne aynı anda tek katı gösterir; katlar üst üste çizilmez, katlar arasında merdiven ya da asansör modeli yoktur.
 - Ekipte maaş düzeyi ve vardiya kişi başına değil ekip içindir; çalışanların konforu yalnızca zemin kattaki operasyon odasının sıcaklığına bakar.
 - Akıcılık yalnızca ekran kartı olmayan derleme makinesinde ölçüldü; kendi bilgisayarındaki değeri Menü → Grafik kalitesi altında görürsün.

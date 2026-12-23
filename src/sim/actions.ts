@@ -10,6 +10,7 @@ import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF, type StaffRole, ROOMS, 
 import { crewMember, headCount, newCrewMember, removeOne, staffWage } from './crew';
 import { isRack, usedSlots } from './capacity';
 import { activate, fillOffers } from './contracts';
+import { marketFactor } from './rivals';
 import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes, technicianOnDuty, lockedRooms } from './engine';
 import { PART_LABEL, replaceCost } from './faults';
 import { canPlace, describePlacementFailure } from './grid';
@@ -461,7 +462,7 @@ export function refreshOffers(prev: GameState): ActionResult {
   const snap = computeSnapshot(state);
   const filled = fillOffers(rng, [], state.contracts, state.nextId, {
     day, nominalCpu: snap.nominal.cpu, nominalGpu: snap.nominal.gpu, reputation: state.reputation,
-    loyal: loyalNames(state), blocked: blockedNames(state, day),
+    loyal: loyalNames(state), blocked: blockedNames(state, day), incomeFactor: marketFactor(state, snap.nominal),
   });
   state.offers = filled.offers;
   state.nextId = filled.nextId;

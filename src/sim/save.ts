@@ -17,7 +17,9 @@ import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF_ROLES, ROOMS, type Staff
 import { newCrewMember } from './crew';
 import { researchDef } from './research';
 import { readHazardState } from './hazards';
-import { CAREER_STAGES, findAchievement, isDifficulty } from './progress';
+import { readRivalState } from './rivals';
+import { readScenario, scenarioMods } from './scenarios';
+import { CAREER_STAGES, findAchievement, isDifficulty, MAIN_GOAL_INDEX } from './progress';
 import { dayOf, emptyLedger, sanitizeState, scheduleOutage, remapTemps } from './engine';
 import { PART_KINDS } from './faults';
 import { footprintOf, inBounds, overlaps, type Footprint } from './grid';
@@ -143,7 +145,8 @@ function migrateV3(raw: unknown): unknown {
 }
 
 // v4 → v5: bina iki katlı oldu. Nesnelerin yeri değişmez; sıcaklık haritası okunurken `remapTemps` zemin kata yerleştirir.
-const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state, 3: migrateV3, 4: (state) => state };
+// v5 → v6: rakip şirketler ve senaryolar eklendi. Eski kayıtta rakipler oyunun gününe kadar büyütülerek kurulur.
+const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state, 3: migrateV3, 4: (state) => state, 5: (state) => state };
 
 // ---------------------------------------------------------------- doğrulama
 
@@ -560,7 +563,7 @@ function readState(raw: unknown): GameState {
   let nextOutage = Math.round(safe(power.nextOutage, -1));
   let nextOutageMinutes = Math.round(safe(power.nextOutageMinutes, 120));
   if (nextOutage <= minute && !(outageEnd > minute)) {
-    const planned = scheduleOutage(createRng(seed ^ 0x5eed), minute, false);
+    const planned = scheduleOutage(createRng(seed ^ 0x5eed), minute, false, scenarioMods({ scenario: readScenario(raw.scenario) }).outageGap);
     nextOutage = planned.at;
     nextOutageMinutes = planned.minutes;
   }
@@ -623,6 +626,8 @@ function readState(raw: unknown): GameState {
     difficulty: isDifficulty(raw.difficulty) ? raw.difficulty : 'normal',
     stage: readStage(raw.stage, readFlags(raw.flags).won),
     achievements: readAchievements(raw.achievements),
+    rivals: readRivalState(raw.rivals, seed, minute),
+    scenario: readScenario(raw.scenario),
     unlocked: Array.isArray(raw.unlocked) ? ROOMS.filter((r) => r.price !== undefined && (raw.unlocked as unknown[]).includes(r.id)).map((r) => r.id) : [],
   };
   const known = new Set(objects.map((o) => o.id));
@@ -636,9 +641,10 @@ function readState(raw: unknown): GameState {
 
 /** Tamamlanan hedef aşaması. Bu alanı taşımayan eski kayıtlarda: kazanılmışsa hepsi, değilse baştan. */
 function readStage(raw: unknown, won: boolean): number {
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return won ? CAREER_STAGES.length : 0;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return won ? MAIN_GOAL_INDEX + 1 : 0;
   const stage = clamp(Math.floor(raw), 0, CAREER_STAGES.length);
-  return won ? CAREER_STAGES.length : Math.min(stage, CAREER_STAGES.length - 1);
+  // Ana hedef aşılmışsa oyun kazanılmıştır; kazanılmamış oyunda ana hedefin ötesi görünemez.
+  return won ? Math.max(stage, MAIN_GOAL_INDEX + 1) : Math.min(stage, MAIN_GOAL_INDEX);
 }
 
 function readAchievements(raw: unknown): { id: string; day: number }[] {

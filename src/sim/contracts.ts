@@ -131,6 +131,8 @@ export interface OfferContext {
   loyal?: ReadonlySet<string>;
   /** Küsen müşteriler: başka seçenek varken teklif vermezler. */
   blocked?: ReadonlySet<string>;
+  /** Piyasa çarpanı (rakip kampanyası, rakip arızası, bölge liderliği). Rastgele sayı tüketmez. */
+  incomeFactor?: number;
 }
 
 export function generateOffer(rng: Rng, ctx: OfferContext): ContractOffer {
@@ -147,7 +149,8 @@ export function generateOffer(rng: Rng, ctx: OfferContext): ContractOffer {
   const margin = profile.margin * slaInfo(sla).margin * rng.range(0.93, 1.07) * repBonus;
   // Sadakat primi rastgele sayı tüketmez: aynı tohum, sadakat olsun olmasın aynı teklif sırasını verir.
   const loyal = ctx.loyal?.has(customer.name) === true;
-  const dailyIncome = contractIncome(req, loyal ? margin * CUSTOMER_RULES.loyalBonus : margin);
+  const market = clamp(safe(ctx.incomeFactor, 1), 0.25, 4);
+  const dailyIncome = contractIncome(req, (loyal ? margin * CUSTOMER_RULES.loyalBonus : margin) * market);
   return {
     id: ctx.id,
     customer: customer.name,
@@ -178,6 +181,8 @@ export interface FillContext {
   loyal?: readonly string[];
   /** Şu an teklif vermeyen (küsen) müşterilerin adları. */
   blocked?: readonly string[];
+  /** Piyasa çarpanı: yeni tekliflerin geliri bununla ölçeklenir. */
+  incomeFactor?: number;
 }
 
 /** Teklif listesini `offerCount` adede tamamlar. */
@@ -199,7 +204,7 @@ export function fillOffers(
     const gpuOffers = out.filter((o) => o.req.gpu > 0).length;
     // GPU'su olmayan tesise en fazla bir GPU işi gösterilir: yatırım fikri verir, listeyi doldurmaz.
     const allowGpu = ctx.nominalGpu > 0 ? gpuOffers < 2 : gpuOffers < 1 && out.length > 0;
-    out.push(generateOffer(rng, { id, day: ctx.day, nominalCpu: ctx.nominalCpu, nominalGpu: ctx.nominalGpu, reputation: ctx.reputation, usedNames: used, size, allowGpu, loyal, blocked }));
+    out.push(generateOffer(rng, { id, day: ctx.day, nominalCpu: ctx.nominalCpu, nominalGpu: ctx.nominalGpu, reputation: ctx.reputation, usedNames: used, size, allowGpu, loyal, blocked, ...(ctx.incomeFactor !== undefined ? { incomeFactor: ctx.incomeFactor } : {}) }));
     id++;
     added++;
   }

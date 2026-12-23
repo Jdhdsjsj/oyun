@@ -5,7 +5,7 @@ import { CONFIG } from '../src/sim/config';
 import { createNewGame, FREE_MODE_MONEY, stepTick } from '../src/sim/engine';
 import { scheduleHazard } from '../src/sim/hazards';
 import {
-  ACHIEVEMENTS, CAREER_STAGES, checkAchievements, currentStage, DIFFICULTIES, DIFFICULTY_IDS, hasAchievement, stepStages,
+  ACHIEVEMENTS, CAREER_STAGES, checkAchievements, currentStage, DIFFICULTIES, DIFFICULTY_IDS, hasAchievement, MAIN_GOAL_INDEX, stepStages,
 } from '../src/sim/progress';
 import { createRng } from '../src/sim/rng';
 import { parseSave, serializeSave } from '../src/sim/save';
@@ -32,13 +32,13 @@ test('zorluk: kolayda daha çok para ve seyrek felaket, zorda tersi; serbest mod
   for (const id of DIFFICULTY_IDS) assert.ok(DIFFICULTIES[id].label.length > 2 && DIFFICULTIES[id].hint.length > 10);
 });
 
-test('aşamalı hedefler: sırayla artar, sonuncusu oyunun ana hedefidir', () => {
+test('aşamalı hedefler: sırayla artar, dördüncüsü oyunun ana hedefidir', () => {
   assert.ok(CAREER_STAGES.length >= 4);
   for (let i = 1; i < CAREER_STAGES.length; i++) {
     assert.ok(CAREER_STAGES[i]!.cpu > CAREER_STAGES[i - 1]!.cpu, 'kapasite artar');
     assert.ok(CAREER_STAGES[i]!.reputation >= CAREER_STAGES[i - 1]!.reputation, 'memnuniyet düşmez');
   }
-  const last = CAREER_STAGES.at(-1)!;
+  const last = CAREER_STAGES[MAIN_GOAL_INDEX]!;
   assert.equal(last.cpu, CONFIG.goals.cpu);
   assert.equal(last.reputation, CONFIG.goals.reputation);
   const s = createNewGame(3);
@@ -67,17 +67,17 @@ test('aşama tamamlanınca sıradaki hedefe geçilir, kasaya dokunulmaz; koşul 
   assert.deepEqual(stepStages(s, cap(first.cpu)), [], 'aynı aşama iki kez sayılmaz');
 });
 
-test('büyük sıçrama: birden çok aşama aynı anda tamamlanır; son aşama oyunu kazandırır', () => {
+test('büyük sıçrama: birden çok aşama aynı anda tamamlanır; ana hedef oyunu kazandırır', () => {
   const s: GameState = { ...createNewGame(3), reputation: 95 };
   const notes = stepStages(s, cap(CONFIG.goals.cpu));
-  assert.equal(notes.length, CAREER_STAGES.length);
+  assert.equal(notes.length, MAIN_GOAL_INDEX + 1);
   assert.equal(notes.at(-1)!.final, true);
-  assert.equal(s.stage, CAREER_STAGES.length);
+  assert.equal(s.stage, MAIN_GOAL_INDEX + 1);
   assert.equal(s.flags.won, true);
   assert.deepEqual(stepStages(s, cap(9999)), [], 'bittikten sonra tekrar tetiklenmez');
   // Serbest modda da aşamalar ilerler.
   const free: GameState = { ...createNewGame(3, { mode: 'serbest' }), reputation: 95 };
-  assert.equal(stepStages(free, cap(CONFIG.goals.cpu)).length, CAREER_STAGES.length);
+  assert.equal(stepStages(free, cap(CONFIG.goals.cpu)).length, MAIN_GOAL_INDEX + 1);
   assert.equal(free.money, FREE_MODE_MONEY);
   // İflas etmiş tesis aşama atlamaz.
   const broke: GameState = { ...createNewGame(3), reputation: 95 };
@@ -95,9 +95,9 @@ test('oyun döngüsü: hedef aşamaları olay olarak bildirilir, kazanma bir kez
   s = must(fillRack(s, s.objects.at(-1)!.id, 'bal'));
   s = must(placeObject(s, 'cool_l', 2, 5, 0));
   const out = stepTick(s);
-  assert.equal(out.events.filter((e) => e.kind === 'stage').length, CAREER_STAGES.length);
+  assert.equal(out.events.filter((e) => e.kind === 'stage').length, MAIN_GOAL_INDEX + 1);
   assert.equal(out.events.filter((e) => e.kind === 'won').length, 1);
-  assert.equal(out.state.stage, CAREER_STAGES.length);
+  assert.equal(out.state.stage, MAIN_GOAL_INDEX + 1);
 });
 
 test('başarımlar: koşul tutunca bir kez kazanılır, günüyle kaydedilir', () => {
@@ -152,7 +152,7 @@ test('kayıt: zorluk, hedef aşaması ve başarımlar saklanır; eski kayıtlard
   assert.ok(old.ok);
   if (!old.ok) return;
   assert.equal(old.state.difficulty, 'normal');
-  assert.equal(old.state.stage, CAREER_STAGES.length, 'kazanılmış eski kayıtta bütün aşamalar tamam sayılır');
+  assert.equal(old.state.stage, MAIN_GOAL_INDEX + 1, 'kazanılmış eski kayıtta ana hedefe kadarki aşamalar tamam sayılır');
   assert.deepEqual(old.state.achievements, []);
   // Bozuk değerler temizlenir.
   raw.state.difficulty = 'imkansiz'; raw.state.stage = -4; raw.state.achievements = [{ id: 'yok_boyle', day: 1 }, { id: 'ilk_musteri', day: 'x' }, 5];

@@ -107,7 +107,7 @@ export type ObjectTypeId = keyof typeof OBJECTS;
 
 export const CONFIG = {
   /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
-  saveVersion: 5,
+  saveVersion: 6,
 
   /**
    * Bina katlıdır. Her kat `floorW` kare genişliğindedir; katlar ızgarada yan yana tutulur

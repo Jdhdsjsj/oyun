@@ -6,7 +6,9 @@ import { objectLabel, type Snapshot } from '../sim/engine';
 import { kw, money, num, percent, temp } from '../sim/format';
 import { powerCapacityKw } from '../sim/power';
 import { TEMP_BAND_LABEL, type TempBand } from '../sim/thermal';
-import { ACHIEVEMENTS, CAREER_STAGES, currentStage } from '../sim/progress';
+import { ACHIEVEMENTS, CAREER_STAGES, currentStage, requirementItems } from '../sim/progress';
+import { playerRank } from '../sim/rivals';
+import { findScenario, scenarioDaysLeft } from '../sim/scenarios';
 import type { GameState, PlacedObject, ServerUnit } from '../sim/types';
 import { objectFacts } from './BuildPanel';
 import { Meter, Row, type Tone } from './common';
@@ -192,7 +194,8 @@ function Summary({ state, snap, actions }: { state: GameState; snap: Snapshot; a
   const empty = state.objects.length === 0;
   const stage = currentStage(state);
   const goal = stage ?? CAREER_STAGES.at(-1)!;
-  const cpuGoal = Math.min(1, snap.nominal.cpu / goal.cpu);
+  const goalItems = requirementItems(goal, state, snap.nominal);
+  const scenario = state.scenario?.result === 'suruyor' ? findScenario(state.scenario.id) : undefined;
   return (
     <>
       {empty ? (
@@ -231,21 +234,20 @@ function Summary({ state, snap, actions }: { state: GameState; snap: Snapshot; a
         </Row>
         <Row label="Güç" tone={snap.power.factor < 1 ? 'danger' : undefined}>{kw(snap.power.demandKw)} / {kw(snap.power.capacityKw)}</Row>
         <Row label="Aktif sözleşme">{state.contracts.length}</Row>
+        <Row label="Bölge sırası">{playerRank(state, snap.nominal)} / {state.rivals.companies.length + 1}</Row>
       </dl>
 
       <h3 className="sub" data-goal-stage={state.stage}>{stage ? `Hedef ${state.stage + 1}/${CAREER_STAGES.length}: ${stage.title}` : 'Hedefler tamamlandı'}</h3>
       <div className="cap-list">
-        <div className="cap">
-          <div className="cap-head"><span>Kapasite</span><span className="cap-num">{num(snap.nominal.cpu)} / {goal.cpu} çekirdek</span></div>
-          <Meter value={cpuGoal} tone={cpuGoal >= 1 ? 'good' : 'accent'} label="Kapasite hedefi" text={`${num(snap.nominal.cpu)} / ${goal.cpu} çekirdek`} />
-        </div>
-        <div className="cap">
-          <div className="cap-head"><span>Memnuniyet</span><span className="cap-num">{percent(state.reputation / 100)} / %{goal.reputation}</span></div>
-          <Meter
-            value={state.reputation / 100} mark={goal.reputation / 100} tone={state.reputation >= goal.reputation ? 'good' : 'accent'}
-            label="Memnuniyet hedefi" text={`${percent(state.reputation / 100)}, hedef %${goal.reputation}`}
-          />
-        </div>
+        {goalItems.map((item) => (
+          <div className="cap" key={item.key} data-goal-item={item.key}>
+            <div className="cap-head"><span>{item.label}</span><span className="cap-num">{item.have} / {item.need}</span></div>
+            <Meter value={item.ratio} tone={item.ok ? 'good' : 'accent'} label={`${item.label} hedefi`} text={`${item.have} / ${item.need}`} />
+          </div>
+        ))}
+        {scenario && (
+          <p className="plan-meta" data-scenario-line>Senaryo: {scenario.title} · kalan {scenarioDaysLeft(state)} gün</p>
+        )}
         <button type="button" className="btn btn-xs" data-open="progress" onClick={() => actions.open('progress')}>
           Hedefler ve başarımlar ({state.achievements.length}/{ACHIEVEMENTS.length})
         </button>

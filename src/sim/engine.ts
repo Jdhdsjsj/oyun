@@ -20,6 +20,8 @@ import { researchMods, solarDailyKwh, stepResearch } from './research';
 import { blockedNames, closeCustomerDay, contractCancelled, contractCompleted, loyalNames, trackContract, welcomeMessage } from './customers';
 import { ddosResidualMbps, ddosUsableShare, fireOrigin, newHazardState, offlineObjectIds, stepHazards } from './hazards';
 import { checkAchievements, findAchievement, stepStages } from './progress';
+import { marketFactor, newRivalState, stepRivalsDay } from './rivals';
+import { findScenario, scenarioMods, stepScenario } from './scenarios';
 import {
   footprintTemperature, healthLossPerHour, relaxTemperatures, roomTemperature, targetTemperatures, tempBand,
   tempPerformance, type CoolSource, type HeatSource, type TempBand,
@@ -212,10 +214,12 @@ export function objectLabel(obj: PlacedObject): string {
   return `${name} ${cellName(obj.x, obj.z)}`;
 }
 
-export function scheduleOutage(seedRng: ReturnType<typeof createRng>, fromMinute: number, first: boolean): { at: number; minutes: number } {
+/** `gapFactor` kesintiler arasındaki süreyi ölçekler (senaryolarda 1'den küçük olabilir); rastgele sayı tüketimini değiştirmez. */
+export function scheduleOutage(seedRng: ReturnType<typeof createRng>, fromMinute: number, first: boolean, gapFactor = 1): { at: number; minutes: number } {
   const O = CONFIG.outage;
   const tick = CONFIG.time.tickMinutes;
-  const gapDays = first ? O.firstAfterDays + seedRng.range(0, 4) : seedRng.range(O.minGapDays, O.maxGapDays);
+  const factor = safe(gapFactor, 1) > 0 ? safe(gapFactor, 1) : 1;
+  const gapDays = (first ? O.firstAfterDays + seedRng.range(0, 4) : seedRng.range(O.minGapDays, O.maxGapDays)) * factor;
   const at = Math.round((fromMinute + gapDays * 1440) / tick) * tick;
   const minutes = Math.round(seedRng.range(O.minMinutes, O.maxMinutes) / tick) * tick;
   return { at, minutes };
@@ -287,6 +291,8 @@ export function createNewGame(seed = 20261220, options: NewGameOptions = {}): Ga
     difficulty,
     stage: 0,
     achievements: [],
+    rivals: newRivalState(seed),
+    scenario: null,
   };
 }
 
@@ -888,7 +894,7 @@ export function stepTick(prev: GameState): StepResult {
             (avg >= 0.97 ? ' Yedek güç yatırımı karşılığını verdi.' : ' Yedek güç (UPS, jeneratör) yetersiz kaldı.'),
         );
       }
-      const next = scheduleOutage(rng, endMinute, false);
+      const next = scheduleOutage(rng, endMinute, false, scenarioMods(state).outageGap);
       P.outageStart = 0;
       P.outageEnd = 0;
       P.nextOutage = next.at;
@@ -924,10 +930,14 @@ export function stepTick(prev: GameState): StepResult {
 
     const dayRng = createRng(state.seed);
     const after = computeSnapshot(state);
+    // Rakipler: büyüme, olaylar, piyasa etkisi ve sıra değişimi. Kendi rastgele akışını kullanır.
+    const rivalDay = stepRivalsDay(state, newDay, after.nominal);
+    for (const n of rivalDay.notices) notice(state, events, n.severity, n.text);
+    if (rivalDay.rank) events.push({ kind: 'rank', ...rivalDay.rank });
     const kept = state.offers.filter((o) => o.expiresDay > newDay);
     const filled = fillOffers(dayRng, kept, state.contracts, state.nextId, {
       day: newDay, nominalCpu: after.nominal.cpu, nominalGpu: after.nominal.gpu, reputation: state.reputation,
-      loyal: loyalNames(state), blocked: blockedNames(state, newDay),
+      loyal: loyalNames(state), blocked: blockedNames(state, newDay), incomeFactor: marketFactor(state, after.nominal),
     });
     state.offers = filled.offers;
     state.nextId = filled.nextId;
@@ -957,8 +967,9 @@ export function stepTick(prev: GameState): StepResult {
   }
 
   // 8) Başarı hedefi.
+  // Hedefler, başarımlar ve senaryo ekranda görünen kapasiteyle ölçülür: ağa bağlı, çalışan sunucular (adımın başındaki görüntü).
+  const capacity = snap.nominal;
   if (!state.flags.bankrupt) {
-    const capacity = nominalCapacity(state.objects);
     for (const note of stepStages(state, capacity)) {
       pushLog(state, 'success', note.final
         ? 'Hedefe ulaşıldı: tesis bölgenin güvenilir veri merkezi oldu.'
@@ -972,6 +983,19 @@ export function stepTick(prev: GameState): StepResult {
       pushLog(state, 'success', `Başarım kazanıldı: ${title}.`);
       events.push({ kind: 'achievement', id, title });
     }
+  }
+
+  // 10) Senaryo: hedef tuttuysa kazanılır; süre dolduysa ya da tesis iflas ettiyse kaybedilir.
+  const outcome = stepScenario(state, capacity);
+  if (outcome && state.scenario) {
+    const title = findScenario(state.scenario.id)?.title ?? 'Senaryo';
+    pushLog(
+      state, outcome === 'kazanildi' ? 'success' : 'danger',
+      outcome === 'kazanildi'
+        ? `Senaryo tamamlandı: ${title} (${state.scenario.resultDay}. gün).`
+        : `Senaryo başarısız: ${title}. ${state.flags.bankrupt ? 'Tesis iflas etti.' : 'Süre doldu; tesisi işletmeye devam edebilirsin.'}`,
+    );
+    events.push({ kind: 'scenario', id: state.scenario.id, title, result: outcome, day: state.scenario.resultDay });
   }
 
   return { state, events };

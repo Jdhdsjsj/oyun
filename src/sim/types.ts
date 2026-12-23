@@ -291,6 +291,36 @@ export interface ResearchState {
 
 export type GameMode = 'kariyer' | 'serbest';
 
+/** Bir rakip şirketin anlık durumu (tanımı RIVALS içindedir). */
+export interface RivalCompany {
+  id: string;
+  /** Kapasite (çekirdek). */
+  cpu: number;
+  /** Müşteri memnuniyeti (0–100). */
+  reputation: number;
+}
+
+/** Rakipler ve piyasa. Kendi rastgele akışını kullanır (oyunun ana akışından ayrıdır). */
+export interface RivalState {
+  seed: number;
+  companies: RivalCompany[];
+  /** Bir sonraki rakip olayının (yatırım, arıza, kampanya) günü. */
+  nextEventDay: number;
+  /** Süren piyasa etkisi: yeni tekliflerin gelir çarpanı ve biteceği gün. */
+  market: { factor: number; untilDay: number; rivalId: string; kind: 'kampanya' | 'ariza' } | null;
+  /** Oyuncunun en son bildirilen sırası. */
+  lastRank: number;
+}
+
+export type ScenarioResult = 'suruyor' | 'kazanildi' | 'kaybedildi';
+
+/** Oynanan senaryo (yoksa null): kimliği, sonucu ve sonucun belli olduğu gün. */
+export interface ScenarioState {
+  id: string;
+  result: ScenarioResult;
+  resultDay: number;
+}
+
 export interface DayLedger {
   day: number;
   income: number;
@@ -410,6 +440,10 @@ export interface GameState {
   stage: number;
   /** Kazanılan başarımlar ve kazanıldıkları gün. */
   achievements: { id: string; day: number }[];
+  /** Rakip şirketler ve piyasa etkileri. */
+  rivals: RivalState;
+  /** Oynanan senaryo; olağan oyunda null. */
+  scenario: ScenarioState | null;
 }
 
 export type GameEvent =
@@ -419,7 +453,9 @@ export type GameEvent =
   | { kind: 'bankrupt' }
   | { kind: 'outage'; phase: 'start' | 'generator' | 'end' }
   | { kind: 'stage'; index: number; title: string; final: boolean }
-  | { kind: 'achievement'; id: string; title: string };
+  | { kind: 'achievement'; id: string; title: string }
+  | { kind: 'rank'; rank: number; previous: number }
+  | { kind: 'scenario'; id: string; title: string; result: 'kazanildi' | 'kaybedildi'; day: number };
 
 export type ActionResult =
   | { ok: true; state: GameState; message: string }
