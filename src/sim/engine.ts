@@ -15,7 +15,7 @@ import { networkProblem, networkSummary, type NetSummary } from './network';
 import { clamp, ratio, roundMoney, safe } from './num';
 import { isOutage, powerSummary, serverDrawKw, type PowerSummary } from './power';
 import { createRng } from './rng';
-import { opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew } from './crew';
+import { headCount, opsRoomTemp, scaleEffect, staffEfficiency, staffWage, stepCrew, teamFactor } from './crew';
 import { researchMods, solarDailyKwh, stepResearch } from './research';
 import { blockedNames, closeCustomerDay, contractCancelled, contractCompleted, loyalNames, trackContract, welcomeMessage } from './customers';
 import { ddosResidualMbps, ddosUsableShare, fireOrigin, newHazardState, offlineObjectIds, stepHazards } from './hazards';
@@ -142,7 +142,9 @@ export function electricityPrice(state: CrewView): number {
 /** Teknisyenin arızayı giderme süresi: kadrolu bakım teknisyeni (tam verimde) iki kat hızlıdır. */
 export function technicianMinutes(state: CrewView): number {
   const eff = staffEfficiency(state, 'teknisyen');
-  return eff > 0 ? CONFIG.economy.technicianMinutes / (1 + Math.min(1, eff)) : CONFIG.economy.technicianMinutes;
+  // Tek teknisyen en çok iki kat hızlıdır; ekip büyüdükçe sınır da yükselir.
+  const cap = Math.max(1, teamFactor(headCount(state, 'teknisyen')));
+  return eff > 0 ? CONFIG.economy.technicianMinutes / (1 + Math.min(cap, eff)) : CONFIG.economy.technicianMinutes;
 }
 
 /** Kadrolu bakım teknisyeni şu an iş başında mı? */
@@ -580,7 +582,7 @@ export function stepTick(prev: GameState): StepResult {
 
   // 1b) Ekip: moral güncellenir; morali dipte kalan çalışan istifa eder.
   for (const role of stepCrew(state)) {
-    notice(state, events, 'danger', `${STAFF[role].name} istifa etti: morali uzun süredir çok düşüktü. Maaşı, vardiyayı ve operasyon odasının sıcaklığını gözden geçir.`);
+    notice(state, events, 'danger', `${STAFF[role].name} istifa etti: morali uzun süredir çok düşüktü.${headCount(state, role) > 0 ? ` Ekipte ${headCount(state, role)} kişi kaldı.` : ''} Maaşı, vardiyayı ve operasyon odasının sıcaklığını gözden geçir.`);
   }
   const techEff = staffEfficiency(state, 'teknisyen');
   const wearFactor = researchMods(state).wear;
@@ -710,7 +712,8 @@ export function stepTick(prev: GameState): StepResult {
   // 3a) Satış temsilcisi: saat başında teklifleri inceler, kapasiteye tam sığanları imzalar.
   const salesEff = staffEfficiency(state, 'satis');
   // Verimi düşük temsilci teklifleri daha seyrek inceler (saatte bir yerine iki ya da üç saatte bir).
-  const salesEvery = salesEff >= 1 ? 60 : salesEff >= 0.75 ? 120 : 180;
+  // İki ya da üç kişilik satış ekibi teklifleri yarım saatte bir inceler.
+  const salesEvery = salesEff >= 1.5 ? Math.max(CONFIG.time.tickMinutes, 30) : salesEff >= 1 ? 60 : salesEff >= 0.75 ? 120 : 180;
   if (salesEff > 0 && state.minute % salesEvery === 0 && !snap.power.outage) {
     for (const offer of state.offers.slice()) {
       const now = computeSnapshot(state);

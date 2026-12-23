@@ -12,7 +12,7 @@
  */
 import { isRack } from './capacity';
 import { CONFIG, DIFFICULTIES, FLOOD_SENSITIVE, HAZARDS, objectDef, roomAt, ROOMS } from './config';
-import { staffEfficiency } from './crew';
+import { headCount, staffEfficiency } from './crew';
 import { distanceToFootprint, objectFootprint } from './grid';
 import { clamp, safe } from './num';
 import { createRng, type Rng } from './rng';
@@ -221,6 +221,15 @@ function beginFlood(state: GameState, rng: Rng, target?: HazardTarget): HazardNo
   }];
 }
 
+/**
+ * Vardiyadaki güvenlik görevlileri hırsızı yakalar mı? Kameralı odada tek görevli yeter;
+ * kamerasız odada tek görevli şansa kalır (`roll`), iki görevli kesin yakalar.
+ */
+export function guardCatches(guards: number, camera: boolean, roll: number): boolean {
+  if (guards <= 0) return false;
+  return camera || guards >= 2 || roll < HAZARDS.theft.guardAloneChance;
+}
+
 function beginDdos(state: GameState, rng: Rng): HazardNotice[] {
   const line = safe(findIsp(state.net.plan)?.mbps) + (state.net.legacyUplink ? CONFIG.network.legacyMbps : 0);
   const D = HAZARDS.ddos;
@@ -257,9 +266,10 @@ function beginTheft(state: GameState, rng: Rng): HazardNotice[] {
   const { rack, server } = best;
   const roomId = roomIdOf(rack);
   const camera = roomHas(state.objects, roomId, 'camera');
-  const guard = staffEfficiency(state, 'guvenlik') > 0;
+  const guards = staffEfficiency(state, 'guvenlik') > 0 ? headCount(state, 'guvenlik') : 0;
   state.hazards.count += 1;
-  const caught = guard && (camera || rng.next() < HAZARDS.theft.guardAloneChance);
+  // Zar yalnızca sonucu şansa kalan durumda atılır (tek görevli, kamerasız oda).
+  const caught = guardCatches(guards, camera, guards === 1 && !camera ? rng.next() : 1);
   if (caught) {
     state.reputation = clamp(state.reputation + 1, 0, 100);
     return [{

@@ -6,6 +6,7 @@
  * - Verim = moral çarpanı × oda çarpanı; vardiyası dışındaki çalışanın verimi 0'dır.
  *   Rollerin etkileri (indirim, hız, özen) bu verimle ölçeklenir.
  * - Morali uzun süre dipte kalan çalışan istifa eder.
+ * - Aynı işe birden çok kişi alınabilir (ekip). Maaş düzeyi, vardiya ve moral ekip içindir; etki ekip büyüdükçe azalan verimle artar.
  * Buradaki her şey saf fonksiyondur; durum yalnızca `stepCrew` içinde, verilen kopya üzerinde değişir.
  */
 import { CONFIG, CREW, objectDef, ROOMS, STAFF, TICK_DAYS, TICK_HOURS, type StaffRole } from './config';
@@ -19,6 +20,17 @@ export function newCrewMember(): CrewMember {
 
 function hired(state: Pick<GameState, 'staff'>, role: StaffRole): boolean {
   return Array.isArray(state.staff) && state.staff.includes(role);
+}
+
+/** Bu işte kaç kişi çalışıyor? */
+export function headCount(state: Pick<GameState, 'staff'>, role: StaffRole): number {
+  return Array.isArray(state.staff) ? state.staff.filter((r) => r === role).length : 0;
+}
+
+/** Ekip büyüklüğünün etki çarpanı: bir kişi 1, iki kişi 1,5, üç kişi 1,8. */
+export function teamFactor(count: number): number {
+  const n = Math.max(0, Math.min(CREW.maxPerRole, Math.floor(safe(count))));
+  return CREW.teamFactor[n] ?? 0;
 }
 
 /** Çalışanın kaydı; kayıt yoksa (eski kayıtlar) varsayılan değerler. */
@@ -67,21 +79,25 @@ export function roomHeatFactor(opsTemp: number): number {
   return t >= CREW.veryHotTemp ? 0.5 : t >= CREW.hotTemp ? 0.75 : 1;
 }
 
-/** Rolün şu anki verimi: 0 = ekipte yok ya da vardiyası dışında; 1 = normal; 1,1 = morali yüksek. */
+/** Rolün şu anki verimi: 0 = ekipte yok ya da vardiyası dışında; 1 = tek kişi, normal; morali yüksekse ve ekip büyükse artar. */
 export function staffEfficiency(state: Pick<GameState, 'staff' | 'crew' | 'temps' | 'minute'>, role: StaffRole): number {
   if (!hired(state, role)) return 0;
   const member = crewMember(state, role);
   if (!onShift(member, state.minute)) return 0;
-  return moraleFactor(member.morale) * roomHeatFactor(opsRoomTemp(state.temps));
+  return moraleFactor(member.morale) * roomHeatFactor(opsRoomTemp(state.temps)) * teamFactor(headCount(state, role));
 }
 
-/** Bir etkiyi verimle ölçekler: verim 1 iken `base`, 0 iken etkisiz (1). */
+/** Bir indirimin inebileceği en düşük çarpan: ekip ne kadar büyürse büyüsün etki sıfıra inmez. */
+const EFFECT_FLOOR = 0.15;
+
+/** Bir etkiyi verimle ölçekler: verim 1 iken `base`, 0 iken etkisiz (1); büyük ekipte etki `base`i aşar. */
 export function scaleEffect(base: number, efficiency: number): number {
   if (efficiency === 1) return base;
-  return 1 + (base - 1) * Math.max(0, efficiency);
+  const value = 1 + (base - 1) * Math.max(0, efficiency);
+  return base < 1 ? Math.max(EFFECT_FLOOR, value) : value;
 }
 
-/** Çalışanın günlük maaşı: rolün maaşı × maaş düzeyi × vardiya. */
+/** Bir çalışanın günlük maaşı: rolün maaşı × maaş düzeyi × vardiya. Ekipte herkes aynı maaşı alır. */
 export function staffWage(state: Pick<GameState, 'crew'>, role: StaffRole): number {
   const member = crewMember(state, role);
   return STAFF[role].wage * (CREW.pay[member.pay] ?? CREW.pay.normal).wage * (CREW.shift[member.shift] ?? CREW.shift.tam).wage;
@@ -92,7 +108,10 @@ export function moraleLabel(morale: number): string {
   return m >= 80 ? 'Çok iyi' : m >= 50 ? 'İyi' : m >= 25 ? 'Düşük' : 'Çok düşük';
 }
 
-/** Bir adımda morali günceller; istifa eden rollerin listesini döner (durumu yerinde değiştirir). */
+/**
+ * Bir adımda ekiplerin moralini günceller (ekip başına bir kez). Morali uzun süre dipte kalan ekipten bir kişi istifa eder;
+ * istifa edilen rollerin listesini döner (durumu yerinde değiştirir).
+ */
 export function stepCrew(state: GameState): StaffRole[] {
   const staff = Array.isArray(state.staff) ? state.staff : [];
   if (!state.crew) state.crew = {};
@@ -101,7 +120,7 @@ export function stepCrew(state: GameState): StaffRole[] {
   const temp = opsRoomTemp(state.temps);
   const k = 1 - Math.exp(-TICK_DAYS / CREW.moraleTauDays);
   const limit = Math.round(CREW.quitAfterHours / TICK_HOURS);
-  for (const role of staff) {
+  for (const role of new Set(staff)) {
     const member = state.crew[role] ?? newCrewMember();
     state.crew[role] = member;
     const target = moraleTarget(member, temp);
@@ -109,12 +128,22 @@ export function stepCrew(state: GameState): StaffRole[] {
     member.lowTicks = member.morale < CREW.quitBelow ? member.lowTicks + 1 : 0;
     if (member.lowTicks >= limit) quit.push(role);
   }
-  for (const role of quit) {
-    state.staff = state.staff.filter((r) => r !== role);
-    delete state.crew[role];
-    if (role === 'teknisyen') state.techRackId = null;
-  }
+  for (const role of quit) removeOne(state, role);
   return quit;
+}
+
+/** Ekipten bir kişiyi çıkarır; son kişi de gittiyse ekibin kaydını siler. */
+export function removeOne(state: GameState, role: StaffRole): void {
+  const at = state.staff.lastIndexOf(role);
+  if (at < 0) return;
+  state.staff = state.staff.filter((_, i) => i !== at);
+  if (headCount(state, role) > 0) {
+    const member = state.crew[role];
+    if (member) member.lowTicks = 0;
+    return;
+  }
+  delete state.crew[role];
+  if (role === 'teknisyen') state.techRackId = null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -123,6 +152,8 @@ export function stepCrew(state: GameState): StaffRole[] {
 
 /** Bir çalışanın sahnede durduğu yer: bağlı olduğu nesne ve o nesnenin yerel eksenlerindeki konumu [x, z]. */
 export interface StaffSpot {
+  /** Kişinin kimliği: rol ve ekip içindeki sırası (`teknisyen#2`). */
+  key: string;
   role: StaffRole;
   objectId: number;
   local: [number, number];
@@ -140,19 +171,24 @@ const SEAT: [number, number] = [0, 0.26];
 export function staffSpots(state: Pick<GameState, 'staff' | 'crew' | 'objects' | 'incidents' | 'techRackId' | 'minute'>): StaffSpot[] {
   const desks = state.objects.filter((o) => objectDef(o.type)?.kind === 'desk').sort((a, b) => a.id - b.id);
   const spots: StaffSpot[] = [];
+  const seen: Partial<Record<StaffRole, number>> = {};
   (state.staff ?? []).forEach((role, index) => {
+    const nth = (seen[role] ?? 0) + 1;
+    seen[role] = nth;
+    const key = `${role}#${nth}`;
     if (!onShift(crewMember(state, role), state.minute)) return;
     const desk = desks[index];
     if (!desk) return;
-    if (role === 'teknisyen') {
+    // Arızaya ya da atanan rafa ekipten bir teknisyen gider; ötekiler masasında kalır.
+    if (role === 'teknisyen' && nth === 1) {
       const job = state.incidents.find((i) => i.technicianEta !== null);
       const rack = state.objects.find((o) => o.id === (job ? job.rackId : state.techRackId) && objectDef(o.type)?.kind === 'rack');
       if (rack) {
-        spots.push({ role, objectId: rack.id, local: [0, (objectDef(rack.type)?.d ?? 1) / 2 + 0.42], pose: 'work' });
+        spots.push({ key, role, objectId: rack.id, local: [0, (objectDef(rack.type)?.d ?? 1) / 2 + 0.42], pose: 'work' });
         return;
       }
     }
-    spots.push({ role, objectId: desk.id, local: [...SEAT], pose: 'sit' });
+    spots.push({ key, role, objectId: desk.id, local: [...SEAT], pose: 'sit' });
   });
   return spots;
 }

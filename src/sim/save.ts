@@ -564,7 +564,14 @@ function readState(raw: unknown): GameState {
     nextOutageMinutes = planned.minutes;
   }
   const hint = settings.hintLevel === 1 || settings.hintLevel === 2 ? settings.hintLevel : 0;
-  const staff: StaffRole[] = Array.isArray(raw.staff) ? STAFF_ROLES.filter((role) => (raw.staff as unknown[]).includes(role)) : [];
+  // Ekipler: aynı rol birden çok kez yer alabilir (rol başına sınırla); bilinmeyen roller atılır.
+  const staff: StaffRole[] = [];
+  if (Array.isArray(raw.staff)) {
+    for (const item of raw.staff as unknown[]) {
+      const role = STAFF_ROLES.find((r) => r === item);
+      if (role && staff.filter((r) => r === role).length < CREW.maxPerRole) staff.push(role);
+    }
+  }
   const state: GameState = {
     version: CONFIG.saveVersion,
     runId: safe(raw.runId, 0) >>> 0,

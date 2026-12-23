@@ -33,7 +33,7 @@ test('işe alım: ücret bir kez kesilir, maaş her gün işler, işten çıkar�
   assert.deepEqual(hired.staff, ['satis']);
   assert.equal(state.money - hired.money, STAFF.satis.hireFee);
   assert.equal(hired.ledger.fees - state.ledger.fees, STAFF.satis.hireFee);
-  assert.equal(hireStaff(hired, 'satis').ok, false, 'aynı rol iki kez alınmaz');
+  assert.equal(hireStaff(hired, 'satis').ok, hired.objects.filter((o) => o.type === 'desk').length > 1, 'aynı işe ikinci kişi ancak boş masa varsa alınır');
   assert.equal(hireStaff(state, 'aşçı').ok, false);
   assert.equal(hireStaff({ ...state, money: 10 }, 'satis').ok, false, 'işe alım ücreti yoksa alınamaz');
   assert.equal(computeSnapshot(hired).dailyWages, STAFF.satis.wage);
@@ -155,7 +155,7 @@ test('çalışanlar kayıtta korunur; çalışan bilgisi olmayan eski kayıt bo�
   junk.state.staff = ['satis', 'hayalet', 42, 'satis'];
   const cleaned = parseSave(JSON.stringify(junk));
   assert.ok(cleaned.ok);
-  if (cleaned.ok) assert.deepEqual(cleaned.state.staff, ['satis'], 'bilinmeyen ve yinelenen roller ayıklanır');
+  if (cleaned.ok) assert.deepEqual(cleaned.state.staff, ['satis', 'satis'], 'bilinmeyen roller ayıklanır; aynı rol ekip olarak kalır');
 });
 
 test('masa: her çalışana bir masa gerekir; kullanılan masa kaldırılamaz', () => {

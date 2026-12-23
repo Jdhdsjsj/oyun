@@ -7,7 +7,7 @@ import { networkSummary } from './network';
 import { evaluateBuild, specFromTemplate } from './build';
 import { findIsp, findPrebuilt, type BuildParts } from './catalog';
 import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF, type StaffRole, ROOMS, type PayLevel, type ShiftId } from './config';
-import { crewMember, newCrewMember } from './crew';
+import { crewMember, headCount, newCrewMember, removeOne, staffWage } from './crew';
 import { isRack, usedSlots } from './capacity';
 import { activate, fillOffers } from './contracts';
 import { cloneState, computeSnapshot, dayOf, objectLabel, pushChronicle, pushLog, sanitizeState, hasStaff, signOffer, staffOf, technicianMinutes, technicianOnDuty, lockedRooms } from './engine';
@@ -530,7 +530,8 @@ export function hireStaff(prev: GameState, role: string): ActionResult {
   if (!(role in STAFF)) return fail('Bilinmeyen çalışan rolü.');
   const key = role as StaffRole;
   const def = STAFF[key];
-  if (hasStaff(prev, key)) return fail(`${def.name} zaten ekibinde.`);
+  const team = headCount(prev, key);
+  if (team >= CREW.maxPerRole) return fail(`${def.name} ekibi dolu: aynı işte en çok ${CREW.maxPerRole} kişi çalışabilir.`);
   const desks = deskCount(prev);
   if (desks <= staffOf(prev).length) {
     return fail(`Boş masa yok: her çalışana bir masa gerekir (masa ${desks}, ekip ${staffOf(prev).length}). Önce operasyon odasına bir Çalışma Masası koy.`);
@@ -538,10 +539,13 @@ export function hireStaff(prev: GameState, role: string): ActionResult {
   if (!affordable(prev, def.hireFee)) return fail(notEnoughMoney(def.hireFee, prev.money));
   const state = cloneState(prev);
   state.staff = [...staffOf(state), key];
-  state.crew = { ...state.crew, [key]: newCrewMember() };
+  // Ekibe katılan kişi ekibin maaş düzeyini ve vardiyasını alır.
+  state.crew = { ...state.crew, [key]: state.crew[key] ?? newCrewMember() };
   state.money -= def.hireFee;
   state.ledger.fees += def.hireFee;
-  const text = `${def.name} işe alındı (−${tl(def.hireFee)}). Maaşı günde ${tl(def.wage)}.`;
+  const text = team === 0
+    ? `${def.name} işe alındı (−${tl(def.hireFee)}). Maaşı günde ${tl(def.wage)}.`
+    : `${def.name} ekibi ${team + 1} kişi oldu (−${tl(def.hireFee)}). Kişi başı maaş günde ${tl(staffWage(state, key))}.`;
   pushLog(state, 'success', text);
   return done(state, text);
 }
@@ -552,10 +556,10 @@ export function fireStaff(prev: GameState, role: string): ActionResult {
   const key = role as StaffRole;
   if (!hasStaff(prev, key)) return fail(`${STAFF[key].name} ekibinde değil.`);
   const state = cloneState(prev);
-  state.staff = staffOf(state).filter((r) => r !== key);
-  delete state.crew[key];
-  if (key === 'teknisyen') state.techRackId = null;
-  const text = `${STAFF[key].name} ile yollar ayrıldı. Bu iş yeniden sana kaldı.`;
+  state.staff = staffOf(state);
+  removeOne(state, key);
+  const left = headCount(state, key);
+  const text = left > 0 ? `${STAFF[key].name} ekibinden bir kişi ayrıldı; ekipte ${left} kişi kaldı.` : `${STAFF[key].name} ile yollar ayrıldı. Bu iş yeniden sana kaldı.`;
   pushLog(state, 'info', text);
   return done(state, text);
 }
@@ -601,7 +605,8 @@ export function giveStaffBonus(prev: GameState, role: string): ActionResult {
   if (member.bonusDay > 0 && day < member.bonusDay + CREW.bonusCooldownDays) {
     return fail(`${STAFF[key].name} yakın zamanda prim aldı. ${member.bonusDay + CREW.bonusCooldownDays - day} gün sonra yeniden verebilirsin.`);
   }
-  const cost = STAFF[key].wage * CREW.bonusDays;
+  // Prim ekipteki herkese verilir.
+  const cost = STAFF[key].wage * CREW.bonusDays * Math.max(1, headCount(prev, key));
   if (!affordable(prev, cost)) return fail(notEnoughMoney(cost, prev.money));
   const state = cloneState(prev);
   state.crew[key] = { ...member, morale: clamp(member.morale + CREW.bonusMorale, 0, 100), bonusDay: day, lowTicks: 0 };

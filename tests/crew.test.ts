@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONFIG, CREW, ROOMS, STAFF, STAFF_EFFECTS, TICKS_PER_DAY } from '../src/sim/config';
 import { fireStaff, giveStaffBonus, hireStaff, placeObject, setStaffPay, setStaffShift } from '../src/sim/actions';
-import { crewMember, moraleFactor, moraleTarget, onShift, opsRoomTemp, roomHeatFactor, staffEfficiency, staffSpots, staffWage } from '../src/sim/crew';
-import { computeSnapshot, createNewGame, electricityPrice, runTicks } from '../src/sim/engine';
+import { crewMember, headCount, moraleFactor, moraleTarget, onShift, opsRoomTemp, roomHeatFactor, scaleEffect, staffEfficiency, staffSpots, staffWage, teamFactor } from '../src/sim/crew';
+import { computeSnapshot, createNewGame, electricityPrice, runTicks, technicianMinutes } from '../src/sim/engine';
+import { guardCatches } from '../src/sim/hazards';
 import { cellIndex } from '../src/sim/grid';
 import { parseSave, serializeSave } from '../src/sim/save';
 import type { GameState } from '../src/sim/types';
@@ -224,4 +225,121 @@ test('sahnedeki teknisyen: arıza varken o rafın başında, bakım ataması var
   assert.deepEqual(staffSpots({ ...s, techRackId: 9999 }).map((p) => [p.objectId, p.pose]), [[desk.id, 'sit']], 'raf yoksa masasına döner');
   s = must(setStaffShift(s, 'teknisyen', 'gunduz'));
   assert.deepEqual(staffSpots(at({ ...s, techRackId: rack.id }, 2)), [], 'vardiya dışında rafın başında da değildir');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Ekipler: aynı işe birden çok çalışan
+// ---------------------------------------------------------------------------------------------
+
+/** Operasyon odasına fazladan masa koyar (büyüyen odada yer var). */
+function moreDesks(state: GameState, count: number): GameState {
+  let s = state;
+  for (let i = 0; i < count; i++) s = must(placeObject(s, 'desk', 10 + (i % 8), 10 + Math.floor(i / 8), 0));
+  return s;
+}
+
+test('aynı işe birden çok çalışan alınır: her biri masa ve işe alım ücreti ister, rol başına en çok üç kişi', () => {
+  assert.equal(CREW.maxPerRole, 3);
+  let s = moreDesks(facility(), 4);
+  const before = s.money;
+  s = must(hireStaff(s, 'teknisyen'));
+  s = must(hireStaff(s, 'teknisyen'));
+  assert.equal(headCount(s, 'teknisyen'), 2);
+  assert.deepEqual(s.staff, ['teknisyen', 'teknisyen']);
+  assert.equal(before - s.money, STAFF.teknisyen.hireFee * 2, 'her işe alım ayrı ücretlidir');
+  s = must(hireStaff(s, 'teknisyen'));
+  const fourth = hireStaff(s, 'teknisyen');
+  assert.equal(fourth.ok, false);
+  if (!fourth.ok) assert.match(fourth.reason, /en çok 3/);
+  assert.equal(headCount(s, 'satis'), 0);
+  // Masa: ekipteki herkes için bir masa gerekir.
+  const tight = must(hireStaff(must(hireStaff(facility(), 'satis')), 'satis'));
+  const full = must(hireStaff(must(hireStaff(tight, 'musteri')), 'musteri'));
+  const noDesk = hireStaff(full, 'enerji');
+  assert.equal(noDesk.ok, false, 'dört masa, dört kişi: beşinciye yer yok');
+  if (!noDesk.ok) assert.match(noDesk.reason, /Boş masa yok/);
+});
+
+test('ekip büyüdükçe etki artar ama azalan verimle: iki kişi 1,5 kat, üç kişi 1,8 kat', () => {
+  assert.deepEqual([0, 1, 2, 3, 9].map(teamFactor), [0, 1, 1.5, 1.8, 1.8]);
+  const one = must(hireStaff(moreDesks(facility(), 4), 'enerji'));
+  const two = must(hireStaff(one, 'enerji'));
+  const three = must(hireStaff(two, 'enerji'));
+  assert.equal(staffEfficiency(one, 'enerji'), 1);
+  assert.equal(staffEfficiency(two, 'enerji'), 1.5);
+  assert.equal(staffEfficiency(three, 'enerji'), 1.8);
+  assert.ok(electricityPrice(three) < electricityPrice(two) && electricityPrice(two) < electricityPrice(one), 'elektrik indirimi büyür');
+  // Maaş kişi başınadır.
+  assert.equal(computeSnapshot(three).dailyWages, STAFF.enerji.wage * 3);
+  // İki teknisyen arızayı tek teknisyenden hızlı giderir.
+  const t1 = must(hireStaff(moreDesks(facility(), 4), 'teknisyen'));
+  const t2 = must(hireStaff(t1, 'teknisyen'));
+  assert.ok(technicianMinutes(t2) < technicianMinutes(t1) && technicianMinutes(t1) < technicianMinutes(facility()));
+  // Etki ne kadar büyürse büyüsün bir indirim sıfıra inmez.
+  assert.ok(scaleEffect(0.5, 1.98) >= 0.15);
+  assert.equal(scaleEffect(0.5, 1), 0.5);
+  assert.equal(scaleEffect(1.25, 1.5), 1.375, 'artış etkileri de ölçeklenir');
+});
+
+test('ekipten çıkarma ve istifa kişi kişidir; ekibin ayarları son kişi gidene kadar kalır', () => {
+  let s = must(hireStaff(must(hireStaff(moreDesks(facility(), 2), 'teknisyen')), 'teknisyen'));
+  s = must(setStaffPay(s, 'teknisyen', 'yuksek'));
+  const rack = s.objects.find((o) => o.type === 'rack_l')!;
+  s = { ...s, techRackId: rack.id };
+  let less = must(fireStaff(s, 'teknisyen'));
+  assert.equal(headCount(less, 'teknisyen'), 1);
+  assert.equal(crewMember(less, 'teknisyen').pay, 'yuksek', 'ekibin maaş düzeyi korunur');
+  assert.equal(less.techRackId, rack.id, 'kalan teknisyen rafına bakmayı sürdürür');
+  less = must(fireStaff(less, 'teknisyen'));
+  assert.equal(headCount(less, 'teknisyen'), 0);
+  assert.equal(less.crew.teknisyen, undefined);
+  assert.equal(less.techRackId, null);
+  // Moral ekip başına bir kez işler: üç kişilik ekip tek kişilik ekipten hızlı moral kaybetmez.
+  const solo = must(setStaffPay(must(hireStaff(moreDesks(facility(), 2), 'satis')), 'satis', 'dusuk'));
+  const trio = must(hireStaff(must(hireStaff(solo, 'satis')), 'satis'));
+  assert.equal(crewMember(runTicks(trio, 40).state, 'satis').morale, crewMember(runTicks(solo, 40).state, 'satis').morale);
+  // İstifa: morali dipte kalan ekipten bir kişi ayrılır, ekip dağılmaz.
+  const sad = structuredClone(trio);
+  sad.crew.satis = { ...crewMember(sad, 'satis'), morale: 0, lowTicks: Math.round(CREW.quitAfterHours / (CONFIG.time.tickMinutes / 60)) };
+  const heated = heatOps(sad, CREW.veryHotTemp + 5);
+  const out = runTicks(heated, 1);
+  assert.equal(headCount(out.state, 'satis'), 2, 'bir kişi istifa etti');
+  assert.ok(out.events.some((e) => e.kind === 'notice' && /istifa etti/.test(e.text)));
+});
+
+test('prim ekipteki herkese verilir; kayıt ekipleri saklar', () => {
+  let s = must(hireStaff(must(hireStaff(moreDesks(facility(), 2), 'musteri')), 'musteri'));
+  const before = s.money;
+  s = must(giveStaffBonus(s, 'musteri'));
+  assert.equal(before - s.money, STAFF.musteri.wage * CREW.bonusDays * 2, 'iki kişiye iki prim');
+  const back = parseSave(serializeSave(s));
+  assert.ok(back.ok);
+  if (!back.ok) return;
+  assert.deepEqual(back.state.staff, ['musteri', 'musteri']);
+  // Bozuk kayıt: rol başına sınır aşılmaz, bilinmeyen roller atılır.
+  const raw = JSON.parse(serializeSave(s)) as { state: { staff: unknown[] } };
+  raw.state.staff = ['musteri', 'musteri', 'musteri', 'musteri', 'musteri', 'yok', 7, 'satis'];
+  const cleaned = parseSave(JSON.stringify(raw));
+  assert.ok(cleaned.ok);
+  if (cleaned.ok) assert.deepEqual(cleaned.state.staff, ['musteri', 'musteri', 'musteri', 'satis']);
+});
+
+test('sahnede ekip: herkesin kendi masası ve kendi anahtarı var; arızaya bir teknisyen gider, öteki masasında kalır', () => {
+  let s = must(hireStaff(must(hireStaff(moreDesks(facility(), 2), 'teknisyen')), 'teknisyen'));
+  s = must(hireStaff(s, 'satis'));
+  const rack = s.objects.find((o) => o.type === 'rack_l')!;
+  const desks = s.objects.filter((o) => o.type === 'desk').map((o) => o.id);
+  const idle = staffSpots(s);
+  assert.deepEqual(idle.map((p) => [p.key, p.objectId, p.pose]), [['teknisyen#1', desks[0], 'sit'], ['teknisyen#2', desks[1], 'sit'], ['satis#1', desks[2], 'sit']]);
+  const busy = staffSpots({ ...s, techRackId: rack.id });
+  assert.deepEqual(busy.map((p) => [p.key, p.objectId, p.pose]), [['teknisyen#1', rack.id, 'work'], ['teknisyen#2', desks[1], 'sit'], ['satis#1', desks[2], 'sit']]);
+  assert.equal(new Set(busy.map((p) => p.key)).size, busy.length);
+});
+
+test('iki güvenlik görevlisi kamerasız odada da hırsızı kesin yakalar', () => {
+  assert.equal(guardCatches(1, false, 0.99), false, 'tek görevli kamerasız odada şansa kalır');
+  assert.equal(guardCatches(1, false, 0), true);
+  assert.equal(guardCatches(1, true, 0.99), true, 'kamera varsa tek görevli yeter');
+  assert.equal(guardCatches(2, false, 0.99), true, 'iki görevli kamerasız odayı da tutar');
+  assert.equal(guardCatches(0, true, 0), false, 'görevli yoksa kimse yakalamaz');
 });

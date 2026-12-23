@@ -2,7 +2,7 @@
 import type { ReactElement } from 'react';
 import { CREW, CUSTOMER_RULES, DIFFICULTIES, HAZARDS, OBJECTS, PAY_LEVELS, ROOMS, SHIFT_IDS, STAFF, STAFF_ROLES, type StaffRole } from '../sim/config';
 import { ACHIEVEMENTS, CAREER_STAGES } from '../sim/progress';
-import { crewMember, moraleLabel, onShift, staffWage } from '../sim/crew';
+import { crewMember, headCount, moraleLabel, onShift, staffWage } from '../sim/crew';
 import { contactOf, openComplaints, reputationTier } from '../sim/customers';
 import { dayOf, lockedRooms, type Snapshot } from '../sim/engine';
 import { clock, duration, money, num, temp } from '../sim/format';
@@ -32,7 +32,8 @@ export function CrewList({ state, snap, actions }: Props): ReactElement {
     <>
       <p className="note">
         Çalışanlar isteğe bağlıdır: işe alırsan o işi senin yerine yapar ve her gün maaş alır. Her çalışana operasyon odasında bir Çalışma Masası gerekir
-        (masa {desks}, ekip {state.staff.length}).{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''}
+        (masa {desks}, ekip {state.staff.length}).{snap.dailyWages > 0 ? ` Toplam maaş: günde ${money(snap.dailyWages)}.` : ''} Aynı işe en çok {CREW.maxPerRole} kişi
+        alabilirsin: iki kişi 1,5 kat, üç kişi 1,8 kat etki eder; maaş düzeyi ve vardiya ekip için ortaktır.
       </p>
       {state.staff.length > 0 && (
         <p className={`callout tone-${opsTone}`} data-ops-temp>
@@ -57,13 +58,14 @@ export function CrewList({ state, snap, actions }: Props): ReactElement {
             );
           }
           const member = crewMember(state, role);
+          const team = headCount(state, role);
           const working = onShift(member, state.minute);
           const eff = snap.staffEff[role] ?? 0;
           const bonusWait = member.bonusDay > 0 ? member.bonusDay + CREW.bonusCooldownDays - day : 0;
           return (
             <li key={role} className="plan is-current crew" data-staff={role}>
               <div>
-                <strong>{def.name} <span className={`chip tone-${working ? (eff >= 1 ? 'good' : 'warn') : 'neutral'}`} data-eff={role}>{working ? `Verim %${Math.round(eff * 100)}` : 'Vardiya dışında'}</span></strong>
+                <strong>{def.name} <span className="chip tone-neutral" data-team={role}>{team} kişi</span> <span className={`chip tone-${working ? (eff >= 1 ? 'good' : 'warn') : 'neutral'}`} data-eff={role}>{working ? `Verim %${Math.round(eff * 100)}` : 'Vardiya dışında'}</span></strong>
                 <span>{def.desc}</span>
                 <div className="crew-morale">
                   <span>Moral %{Math.round(member.morale)} · {moraleLabel(member.morale)}</span>
@@ -87,15 +89,20 @@ export function CrewList({ state, snap, actions }: Props): ReactElement {
                     >{CREW.shift[id].label}</button>
                   ))}
                 </div>
-                <span>Maaş günde {money(staffWage(state, role))}</span>
+                <span>Maaş günde {money(staffWage(state, role) * team)}{team > 1 ? ` (${team} kişi × ${money(staffWage(state, role))})` : ''}</span>
               </div>
               <div className="crew-actions">
                 <button
                   type="button" className="btn btn-xs" data-bonus={role} aria-disabled={bonusWait > 0}
                   title={bonusWait > 0 ? `${bonusWait} gün sonra yeniden verilebilir.` : `Moral hemen %${CREW.bonusMorale} puan yükselir.`}
                   onClick={() => actions.giveStaffBonus(role)}
-                >Prim ver · {money(def.wage * CREW.bonusDays)}</button>
-                <button type="button" className="btn btn-xs" data-fire={role} onClick={() => actions.fireStaff(role)}>İşten çıkar</button>
+                >Prim ver · {money(def.wage * CREW.bonusDays * team)}</button>
+                <button
+                  type="button" className="btn btn-xs" data-hire-more={role} aria-disabled={team >= CREW.maxPerRole}
+                  title={team >= CREW.maxPerRole ? `Aynı işte en çok ${CREW.maxPerRole} kişi çalışabilir.` : 'Ekibe bir kişi daha katılır; boş bir masa gerekir.'}
+                  onClick={() => actions.hireStaff(role)}
+                >Bir kişi daha al · {money(def.hireFee)}</button>
+                <button type="button" className="btn btn-xs" data-fire={role} onClick={() => actions.fireStaff(role)}>{team > 1 ? 'Bir kişiyi çıkar' : 'İşten çıkar'}</button>
               </div>
             </li>
           );

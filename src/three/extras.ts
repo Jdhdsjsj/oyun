@@ -55,7 +55,8 @@ export class SceneExtras {
   private readonly panelGlass: THREE.MeshStandardMaterial;
   private readonly lamp: THREE.MeshBasicMaterial;
   private readonly smoke: THREE.Mesh[] = [];
-  private readonly figures = new Map<StaffRole, Figure>();
+  /** Kişi anahtarı (`teknisyen#2`) → figür. */
+  private readonly figures = new Map<string, Figure>();
   private panelCount = 0;
   private running = false;
   private sun = 0;
@@ -190,16 +191,16 @@ export class SceneExtras {
 
   /** Durumu sahneye yansıtır. `matrixOf`, bir nesnenin sahnedeki yerini ve yönünü verir. */
   sync(state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number): void {
-    const seen = new Set<StaffRole>();
+    const seen = new Set<string>();
     for (const spot of staffSpots(state)) {
       const obj = state.objects.find((o) => o.id === spot.objectId);
       if (!obj) continue;
-      seen.add(spot.role);
-      let f = this.figures.get(spot.role);
+      seen.add(spot.key);
+      let f = this.figures.get(spot.key);
       const fresh = !f;
       if (!f) {
         f = this.makeFigure(spot.role);
-        this.figures.set(spot.role, f);
+        this.figures.set(spot.key, f);
       }
       f.target.set(spot.local[0], 0, spot.local[1]).applyMatrix4(matrixOf(obj));
       f.facing = angleOf(obj);
@@ -211,10 +212,10 @@ export class SceneExtras {
         this.applyPose(f, f.rest);
       }
     }
-    for (const [role, f] of this.figures) {
-      if (seen.has(role)) continue;
+    for (const [key, f] of this.figures) {
+      if (seen.has(key)) continue;
       this.staff.remove(f.root);
-      this.figures.delete(role);
+      this.figures.delete(key);
     }
 
     // Avlu

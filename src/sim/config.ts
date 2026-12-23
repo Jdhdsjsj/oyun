@@ -379,6 +379,9 @@ export const STAFF_ROLES = Object.keys(STAFF) as StaffRole[];
  * Moral, maaşın belirlediği hedefe doğru yavaşça kayar; sıcak oda hedefi düşürür. Verim = moral çarpanı × oda çarpanı.
  */
 export const CREW = {
+  /** Aynı işte çalışabilecek en çok kişi ve ekip büyüklüğüne göre etki çarpanı (azalan verim). */
+  maxPerRole: 3,
+  teamFactor: [0, 1, 1.5, 1.8],
   startMorale: 70,
   /** Maaş düzeyi: maaş çarpanı ve moralin yaklaştığı değer. */
   pay: {
