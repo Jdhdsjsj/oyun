@@ -22,6 +22,7 @@ import {
 import { COLORS, fanSpecs, objectParts, serverVisuals, statusLeds, type LedSpec, type MatKey } from './parts';
 import { SceneExtras, type ExtrasInfo } from './extras';
 import { buildRoom, LIGHT_BAR_Y, type Room } from './room';
+import { buildBuilding, STOREY, type Building, type BuildingInfo } from './building';
 import { glowTexture, grilleTexture, warningTexture } from './textures';
 
 export type Quality = 'auto' | 'high' | 'low';
@@ -198,6 +199,9 @@ export class SceneView {
   private fullState: GameState | null = null;
   /** Her katın bölme duvarları, oda çizgileri ve tabelaları. */
   private readonly floorGroups: THREE.Group[] = [];
+  private readonly building: Building;
+  /** Etkin katın canlandırılan düzeyi: kat değişince `floor` değerine doğru kayar. */
+  private level = 0;
   private usingKeyboard = false;
   private pointerInside = false;
   private pointerDirty = false;
@@ -288,6 +292,8 @@ export class SceneView {
 
     this.room = buildRoom();
     this.scene.add(this.room.group);
+    this.building = buildBuilding();
+    this.scene.add(this.building.group);
     for (const z of this.room.lightBarZ) {
       const p = new THREE.PointLight(0xcfe0ff, 16, 15, 1.6);
       p.position.set(0, LIGHT_BAR_Y - 0.25, z);
@@ -659,6 +665,18 @@ export class SceneView {
 
   get activeFloor(): number {
     return this.floor;
+  }
+
+  /** Yer düzeyini, alttaki katların cephesini ve avluyu etkin katın düzeyine göre yerleştirir. */
+  private applyLevel(): void {
+    this.building.setLevel(this.level);
+    this.room.apron.position.y = -0.02 - STOREY * this.level;
+    this.extras.setGroundY(0 - STOREY * this.level);
+  }
+
+  /** Test ve tanılama için: binanın dışının durumu. */
+  buildingInfo(): BuildingInfo {
+    return this.building.info();
   }
 
   /** Test ve tanılama için: etkin katta çizilen nesnelerin kimlikleri. */
@@ -1327,6 +1345,13 @@ export class SceneView {
       this.keyLight.intensity = 3.4 * this.lightLevel;
       for (const p of this.pointLights) p.intensity = 16 * this.lightLevel;
       this.room.barMaterial.color.set(0xe6f0ff).multiplyScalar(0.12 + 0.88 * this.lightLevel);
+      this.building.setLight(this.lightLevel);
+    }
+    // Kat değişimi: yer düzeyi ve alttaki katın cephesi yeni yerine kayarak gelir.
+    if (this.level !== this.floor) {
+      const diff = this.floor - this.level;
+      this.level = this.reducedMotion || Math.abs(diff) < 0.004 ? this.floor : this.level + diff * Math.min(1, dt * 5);
+      this.applyLevel();
     }
     const t = this.reducedMotion ? 0 : this.time;
     this.extras.tick(dt, this.time, this.reducedMotion);
@@ -1456,6 +1481,7 @@ export class SceneView {
     for (const fn of this.cleanups) fn();
     this.controls.dispose();
     this.extras.dispose();
+    this.building.dispose();
     this.batch.dispose();
     this.room.dispose();
     this.ledMesh.dispose();

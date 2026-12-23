@@ -19,6 +19,8 @@ export interface Room {
   lightBarZ: number[];
   /** Tavan ışık çubuklarının malzemesi; kesintide kısılır. */
   barMaterial: THREE.MeshBasicMaterial;
+  /** Binanın dışındaki yer düzlemi; üst kata çıkıldığında aşağı iner. */
+  apron: THREE.Mesh;
   dispose(): void;
 }
 
@@ -153,6 +155,7 @@ export function buildRoom(): Room {
     ceilingMaterials: [barMat, rodMat],
     lightBarZ,
     barMaterial: barMat,
+    apron,
     dispose(): void {
       for (const d of disposables) d.dispose();
     },

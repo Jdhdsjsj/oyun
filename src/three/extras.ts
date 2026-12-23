@@ -35,6 +35,8 @@ interface Figure {
 }
 
 export interface ExtrasInfo {
+  /** Avlunun sahnedeki yüksekliği (zemin katta 0, üst katta eksi). */
+  yardY: number;
   /** `waypoints`: figürün hedefine varmadan önce geçeceği kalan dönüş noktası sayısı. */
   figures: { role: string; x: number; z: number; pose: Pose; waypoints: number }[];
   solar: boolean;
@@ -49,6 +51,8 @@ export class SceneExtras {
   private readonly staff = new THREE.Group();
   private readonly solar = new THREE.Group();
   private readonly yard = new THREE.Group();
+  /** Avlunun tamamı (zemin, paneller, jeneratör ünitesi): yer düzeyiyle birlikte aşağı iner. */
+  private readonly yardRoot = new THREE.Group();
   private readonly pad: THREE.Mesh;
   private readonly box = new THREE.BoxGeometry(1, 1, 1);
   private readonly ball = new THREE.SphereGeometry(0.5, 14, 10);
@@ -96,7 +100,7 @@ export class SceneExtras {
     // Avlu: binanın sağında (enerji odasının dış duvarının önünde) beton zemin.
     const edge = CONFIG.floorW / 2;
     const backZ = -CONFIG.grid.d / 2;
-    this.pad = part(this.group, this.box, concrete, [4.4, 0.08, 7.2], [edge + 2.6, -0.04, backZ + 3.6]);
+    this.pad = part(this.yardRoot, this.box, concrete, [4.4, 0.08, 7.2], [edge + 2.6, -0.04, backZ + 3.6]);
 
     // Güneş panelleri: iki sıra, öne (güneye) eğik.
     for (let row = 0; row < 2; row++) {
@@ -145,7 +149,8 @@ export class SceneExtras {
     this.solar.visible = false;
     this.yard.visible = false;
     this.pad.visible = false;
-    this.group.add(this.staff, this.solar, this.yard);
+    this.yardRoot.add(this.solar, this.yard);
+    this.group.add(this.staff, this.yardRoot);
   }
 
   private roleMaterial(role: string): THREE.Material {
@@ -202,7 +207,6 @@ export class SceneExtras {
   sync(
     state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number, floor = 0,
   ): void {
-    const ground = floor === 0;
     const seen = new Set<string>();
     let blocked: Set<number> | null = null;
     const next = new THREE.Vector3();
@@ -255,13 +259,19 @@ export class SceneExtras {
     // Avlu
     const solar = hasResearch(state, 'gunes');
     const hasGenerator = state.objects.some((o) => objectDef(o.type)?.kind === 'generator');
-    this.solar.visible = solar && ground;
-    this.yard.visible = hasGenerator && ground;
-    this.pad.visible = (solar || hasGenerator) && ground;
+    // Avlu yer düzeyindedir: üst kattayken de görünür, yalnızca aşağıda kalır (bkz. setGroundY).
+    this.solar.visible = solar;
+    this.yard.visible = hasGenerator;
+    this.pad.visible = solar || hasGenerator;
     this.sun = sunFactor(state.minute);
     this.panelGlass.emissiveIntensity = 0.1 + 0.5 * this.sun;
-    this.running = hasGenerator && ground && snap.power.generatorRunning;
+    this.running = hasGenerator && snap.power.generatorRunning;
     this.lamp.color.setHex(this.running ? 0x4ade80 : snap.power.outage && hasGenerator ? 0xffb547 : 0x3a4658);
+  }
+
+  /** Yer düzeyinin yüksekliği: etkin kat yükseldikçe avlu aşağıda kalır. */
+  setGroundY(y: number): void {
+    this.yardRoot.position.y = y;
   }
 
   /** `from` konumundan `to` konumuna yürüme yolu: dönüş noktaları (dünya koordinatı), sonuncusu `to`. Yol yoksa null. */
@@ -331,6 +341,7 @@ export class SceneExtras {
   /** Test ve tanılama için. */
   info(): ExtrasInfo {
     return {
+      yardY: this.yardRoot.position.y,
       figures: [...this.figures.values()].map((f) => ({ role: f.role, x: Math.round(f.root.position.x * 100) / 100, z: Math.round(f.root.position.z * 100) / 100, pose: f.pose, waypoints: f.path.length })),
       solar: this.solar.visible,
       solarPanels: this.solar.visible ? this.panelCount : 0,
