@@ -102,17 +102,17 @@ export function planBar(bar: number, mood: Mood, seed: number): MusicNote[] {
   };
 
   // Akor: ölçü boyunca uzar, bir sonraki ölçüyle hafifçe üst üste biner.
-  const padGain = mood === 'gece' ? 0.05 : mood === 'gergin' ? 0.06 : 0.055;
+  const padGain = mood === 'gece' ? 0.042 : mood === 'gergin' ? 0.05 : 0.046;
   for (const midi of chord.pad) push('pad', midi, 0, length * 1.25, padGain);
 
   // Bas
   if (mood === 'gergin') {
-    for (let b = 0; b < BEATS; b++) push('bass', chord.bass, b * beat, beat * 0.7, b === 0 ? 0.2 : 0.14);
+    for (let b = 0; b < BEATS; b++) push('bass', chord.bass, b * beat, beat * 0.7, b === 0 ? 0.14 : 0.1);
   } else if (mood === 'yogun') {
-    push('bass', chord.bass, 0, beat * 1.6, 0.18);
-    push('bass', chord.bass + 12, beat * 2, beat * 1.2, 0.12);
+    push('bass', chord.bass, 0, beat * 1.6, 0.13);
+    push('bass', chord.bass + 12, beat * 2, beat * 1.2, 0.09);
   } else {
-    push('bass', chord.bass, 0, beat * (mood === 'gece' ? 3.4 : 2.6), mood === 'gece' ? 0.14 : 0.16);
+    push('bass', chord.bass, 0, beat * (mood === 'gece' ? 3.4 : 2.6), mood === 'gece' ? 0.1 : 0.12);
   }
 
   // Ezgi: akorun seslerinden kurulan arpej.
@@ -124,7 +124,7 @@ export function planBar(bar: number, mood: Mood, seed: number): MusicNote[] {
       const rest = rng.next() < 0.22 && 8 - step > 4 - played;
       const midi = tones[(step + rng.int(0, 1) * 2) % tones.length] as number;
       if (rest) continue;
-      push('pluck', midi + 12, step * (beat / 2), beat * 0.45, step % 2 === 0 ? 0.085 : 0.06);
+      push('pluck', midi + 12, step * (beat / 2), beat * 0.45, step % 2 === 0 ? 0.13 : 0.095);
       played++;
     }
   } else if (mood === 'gergin') {
@@ -132,7 +132,7 @@ export function planBar(bar: number, mood: Mood, seed: number): MusicNote[] {
     const midi = chord.bass + 24;
     for (let step = 0; step < 8; step++) {
       if (step % 4 === 3 && rng.next() < 0.5) continue;
-      push('pluck', midi, step * (beat / 2), beat * 0.3, step % 4 === 0 ? 0.08 : 0.05);
+      push('pluck', midi, step * (beat / 2), beat * 0.3, step % 4 === 0 ? 0.12 : 0.09);
     }
   } else {
     const count = mood === 'gece' ? rng.int(1, 2) : rng.int(3, 4);
@@ -140,13 +140,13 @@ export function planBar(bar: number, mood: Mood, seed: number): MusicNote[] {
     for (let i = 0; i < count; i++) {
       const slot = slots[(i + rng.int(0, 1)) % slots.length] as number;
       const midi = tones[rng.int(0, tones.length - 1)] as number;
-      push('pluck', midi + 12, slot * beat, beat * (mood === 'gece' ? 1.6 : 0.9), mood === 'gece' ? 0.05 : 0.07);
+      push('pluck', midi + 12, slot * beat, beat * (mood === 'gece' ? 1.6 : 0.9), mood === 'gece' ? 0.09 : 0.11);
     }
   }
 
   // Çan: seyrek, yüksek bir ses.
   const bellBar = mood === 'sakin' ? index % 2 === 1 : mood === 'gece' ? index % 4 === 2 : mood === 'yogun' ? index % 4 === 3 : false;
-  if (bellBar) push('bell', BELLS[rng.int(0, BELLS.length - 1)] as number, beat * 2, Math.min(length * 0.9, beat * 3), 0.05);
+  if (bellBar) push('bell', BELLS[rng.int(0, BELLS.length - 1)] as number, beat * 2, Math.min(length * 0.9, beat * 3), 0.085);
 
   return notes;
 }

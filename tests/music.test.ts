@@ -108,3 +108,16 @@ test('ruh hâli seçimi: tehlike gergin, gece yarısı gece, yoğun iş yoğun, 
   assert.equal(moodFor({ ...base, hour: 2, outage: true }), 'gergin', 'tehlike her şeyin önündedir');
   assert.equal(moodFor({ ...base, hour: 2, load: 0.9 }), 'gece', 'gece, yoğunluğun önündedir');
 });
+
+test('denge: ezgi ve çan akorun önünde duyulur, bas baskın değildir', () => {
+  for (const mood of MOODS) {
+    for (const notes of bars(mood, 4, 8)) {
+      const pad = Math.max(...of(notes, 'pad').map((n) => n.gain));
+      const bass = Math.max(...of(notes, 'bass').map((n) => n.gain));
+      const pluck = of(notes, 'pluck').map((n) => n.gain);
+      assert.ok(bass <= 0.14, `${mood}: bas ${bass}`);
+      if (pluck.length > 0) assert.ok(Math.max(...pluck) >= pad * 1.8, `${mood}: ezgi ${Math.max(...pluck)} / akor ${pad}`);
+      for (const bell of of(notes, 'bell')) assert.ok(bell.gain >= pad * 1.4, `${mood}: çan ${bell.gain}`);
+    }
+  }
+});

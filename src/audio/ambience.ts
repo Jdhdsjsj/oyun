@@ -132,7 +132,7 @@ export class Ambience {
       musicIn.connect(musicBus);
       const padIn = ctx.createBiquadFilter();
       padIn.type = 'lowpass';
-      padIn.frequency.value = 1150;
+      padIn.frequency.value = 1700;
       padIn.Q.value = 0.4;
       padIn.connect(musicIn);
       const echoIn = ctx.createGain();
@@ -255,8 +255,9 @@ export class Ambience {
       env.linearRampToValueAtTime(note.gain, t + 0.02);
       env.exponentialRampToValueAtTime(Math.max(0.0002, note.gain * 0.45), t + note.dur * 0.7);
       env.linearRampToValueAtTime(0.0001, end);
+      // Temel ses ve bir oktav üstü: küçük hoparlörlerde de duyulur, derin uğultu yapmaz.
       osc('triangle', note.freq);
-      osc('sine', note.freq / 2);
+      osc('sine', note.freq * 2);
       if (this.musicIn) gain.connect(this.musicIn);
     } else if (note.voice === 'pluck') {
       env.linearRampToValueAtTime(note.gain, t + 0.006);
