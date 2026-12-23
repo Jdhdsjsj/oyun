@@ -270,12 +270,12 @@ test('montaj adımları: parça sökülünce ona bağlı parçalar ve kablolar d
 });
 
 test('işlemci çeşitliliği: iki platformda da geniş seçenek; ucuz-tüketen ve pahalı-verimli modeller var', () => {
-  assert.ok(CPUS.length >= 16, `en az 16 işlemci (${CPUS.length})`);
+  assert.ok(CPUS.length >= 20, `en az 20 işlemci (${CPUS.length})`);
   assert.equal(new Set(CPUS.map((c) => c.id)).size, CPUS.length, 'kimlikler benzersiz');
   assert.equal(new Set(CPUS.map((c) => c.name.real)).size, CPUS.length, 'adlar benzersiz');
   for (const socket of ['AM', 'IN'] as const) {
     const list = CPUS.filter((c) => c.socket === socket);
-    assert.ok(list.length >= 8, `${socket}: en az 8 model (${list.length})`);
+    assert.ok(list.length >= 10, `${socket}: en az 10 model (${list.length})`);
     assert.ok(new Set(list.map((c) => c.cores)).size >= 6, `${socket}: en az 6 farklı çekirdek sayısı`);
     assert.ok(Math.max(...list.map((c) => c.cores)) >= 4 * Math.min(...list.map((c) => c.cores)), 'küçükten büyüğe');
     // Aynı çekirdek sayısında bir takas: biri ucuz ama çok tüketir, öteki pahalı ama az tüketir.

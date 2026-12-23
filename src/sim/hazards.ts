@@ -122,10 +122,11 @@ export function offlineObjectIds(state: Pick<GameState, 'hazards' | 'objects'>):
 }
 
 /** Güvenlik duvarlarının süzemediği saldırı trafiği (Mbps); saldırı yoksa 0. */
-export function ddosResidualMbps(state: Pick<GameState, 'hazards'>, liveObjects: readonly PlacedObject[]): number {
+export function ddosResidualMbps(state: Pick<GameState, 'hazards'> & Partial<Pick<GameState, 'net'>>, liveObjects: readonly PlacedObject[]): number {
   const h = state.hazards?.active;
   if (!h || h.kind !== 'ddos') return 0;
-  const scrub = liveObjects.reduce((sum, o) => sum + safe(objectDef(o.type)?.scrubMbps), 0);
+  // Güvenlik duvarları ve (varsa) korumalı internet tarifesi saldırı trafiğini süzer.
+  const scrub = liveObjects.reduce((sum, o) => sum + safe(objectDef(o.type)?.scrubMbps), 0) + safe(findIsp(state.net?.plan)?.scrubMbps);
   return Math.max(0, safe(h.mbps) - scrub);
 }
 

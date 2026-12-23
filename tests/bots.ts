@@ -110,7 +110,9 @@ function ensureNetwork(state: GameState, snap: Snapshot, wantMbps: number, reser
   let s = state;
   if (snap.net.switches.length === 0 || snap.net.unconnected.length > 0) s = buy(s, 'sw_s', 0, CONFIG.grid.d - 1, reserve);
   const need = Math.max(wantMbps, snap.demand.net) * 1.15;
-  const plan = ISP_PLANS.find((p) => p.mbps >= need) ?? ISP_PLANS[ISP_PLANS.length - 1]!;
+  // Botlar, dengesi bu üç basamağa göre ayarlanmış standart tarifeleri kullanır; öteki sağlayıcılar oyuncuya ek seçenektir.
+  const classic = ISP_PLANS.filter((p) => p.id === 'isp_s' || p.id === 'isp_m' || p.id === 'isp_l');
+  const plan = classic.find((p) => p.mbps >= need) ?? classic[classic.length - 1]!;
   const current = ISP_PLANS.find((p) => p.id === s.net.plan);
   if (!current || current.mbps < plan.mbps) {
     if (s.money - plan.setupFee >= reserve) s = apply(s, setIspPlan(s, plan.id));

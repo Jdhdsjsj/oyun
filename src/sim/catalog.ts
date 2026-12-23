@@ -51,21 +51,25 @@ export const BOARDS: readonly BoardPart[] = [
 
 export const CPUS: readonly CpuPart[] = [
   { id: 'cpu_am8', name: { real: 'AMD EPYC sınıfı · 8 çekirdek', fict: 'Atlas E8' }, price: 260, socket: 'AM', cores: 8, powerKw: 0.12, note: 'Az tüketir.' },
+  { id: 'cpu_am12', name: { real: 'AMD EPYC sınıfı · 12 çekirdek', fict: 'Atlas E12' }, price: 410, socket: 'AM', cores: 12, powerKw: 0.18, note: 'Ucuz ve serin; küçük sunucular için.' },
   { id: 'cpu_am16', name: { real: 'AMD EPYC sınıfı · 16 çekirdek', fict: 'Atlas E16' }, price: 560, socket: 'AM', cores: 16, powerKw: 0.24, note: 'Küçük işler için dengeli.' },
   { id: 'cpu_am24', name: { real: 'AMD EPYC sınıfı · 24 çekirdek', fict: 'Atlas E24' }, price: 900, socket: 'AM', cores: 24, powerKw: 0.36, note: 'Çekirdek başına verimli.' },
   { id: 'cpu_am32', name: { real: 'AMD EPYC sınıfı · 32 çekirdek', fict: 'Atlas E32' }, price: 1300, socket: 'AM', cores: 32, powerKw: 0.5, note: 'Orta-üst sınıf; fiyatı dengeli.' },
   { id: 'cpu_am32e', name: { real: 'AMD EPYC sınıfı · 32 çekirdek · düşük güç', fict: 'Atlas E32 Eko' }, price: 1750, socket: 'AM', cores: 32, powerKw: 0.37, note: 'Pahalı ama az tüketir, az ısınır.' },
   { id: 'cpu_am48', name: { real: 'AMD EPYC sınıfı · 48 çekirdek', fict: 'Atlas E48' }, price: 2200, socket: 'AM', cores: 48, powerKw: 0.78, note: 'Yuva başına yüksek kapasite.' },
   { id: 'cpu_am64', name: { real: 'AMD EPYC sınıfı · 64 çekirdek', fict: 'Atlas E64' }, price: 3200, socket: 'AM', cores: 64, powerKw: 1.08, note: 'Yoğun ve sıcak.' },
+  { id: 'cpu_am64e', name: { real: 'AMD EPYC sınıfı · 64 çekirdek · düşük güç', fict: 'Atlas E64 Eko' }, price: 4100, socket: 'AM', cores: 64, powerKw: 0.86, note: 'Pahalı ama 64 çekirdeği daha az elektrikle verir.' },
   { id: 'cpu_am96', name: { real: 'AMD EPYC sınıfı · 96 çekirdek', fict: 'Atlas E96' }, price: 5600, socket: 'AM', cores: 96, powerKw: 1.55, note: 'En yoğun model; büyük güç kaynağı ve iyi soğutma ister.' },
   { id: 'cpu_in8', name: { real: 'Intel Xeon sınıfı · 8 çekirdek', fict: 'Boreal X8' }, price: 240, socket: 'IN', cores: 8, powerKw: 0.13, note: 'En ucuz başlangıç.' },
   { id: 'cpu_in12', name: { real: 'Intel Xeon sınıfı · 12 çekirdek', fict: 'Boreal X12' }, price: 400, socket: 'IN', cores: 12, powerKw: 0.2, note: 'Başlangıcın bir üstü.' },
   { id: 'cpu_in16', name: { real: 'Intel Xeon sınıfı · 16 çekirdek', fict: 'Boreal X16' }, price: 560, socket: 'IN', cores: 16, powerKw: 0.27, note: 'Güncel nesil; dengeli tüketim.' },
   { id: 'cpu_in16o', name: { real: 'Intel Xeon sınıfı · 16 çekirdek · eski nesil', fict: 'Boreal X16 Klasik' }, price: 330, socket: 'IN', cores: 16, powerKw: 0.4, note: 'Çok ucuz ama çok tüketir ve ısınır.' },
   { id: 'cpu_in20', name: { real: 'Intel Xeon sınıfı · 20 çekirdek', fict: 'Boreal X20' }, price: 720, socket: 'IN', cores: 20, powerKw: 0.33, note: 'Orta sınıf.' },
+  { id: 'cpu_in24', name: { real: 'Intel Xeon sınıfı · 24 çekirdek', fict: 'Boreal X24' }, price: 900, socket: 'IN', cores: 24, powerKw: 0.41, note: 'Orta sınıfın güçlüsü.' },
   { id: 'cpu_in32', name: { real: 'Intel Xeon sınıfı · 32 çekirdek', fict: 'Boreal X32' }, price: 1250, socket: 'IN', cores: 32, powerKw: 0.55, note: 'Orta-üst sınıf.' },
   { id: 'cpu_in44', name: { real: 'Intel Xeon sınıfı · 44 çekirdek', fict: 'Boreal X44' }, price: 1900, socket: 'IN', cores: 44, powerKw: 0.78, note: 'Yüksek kapasite, makul fiyat.' },
   { id: 'cpu_in56', name: { real: 'Intel Xeon sınıfı · 56 çekirdek', fict: 'Boreal X56' }, price: 2700, socket: 'IN', cores: 56, powerKw: 1.02, note: 'Ucuz ama çekirdek başına daha çok güç çeker.' },
+  { id: 'cpu_in56e', name: { real: 'Intel Xeon sınıfı · 56 çekirdek · düşük güç', fict: 'Boreal X56 Eko' }, price: 3500, socket: 'IN', cores: 56, powerKw: 0.84, note: 'Pahalı ama daha az tüketir ve ısınır.' },
 ];
 
 export const RAMS: readonly RamPart[] = [
@@ -155,17 +159,41 @@ export const PREBUILT: readonly TemplateDef[] = [
 
 export interface IspPlan {
   id: string;
+  /** Sağlayıcının kimliği (ISP_PROVIDERS). */
+  provider: string;
   name: PartName;
   mbps: number;
   dailyCost: number;
   setupFee: number;
+  /** Hattın kendisinin süzdüğü DDoS trafiği (Mbps); yoksa koruma yok. */
+  scrubMbps?: number;
   note: string;
 }
 
+/** İnternet sağlayıcıları (kurgusal). Her birinin ayrı bir güçlü yanı var. */
+export const ISP_PROVIDERS: readonly { id: string; name: string; note: string }[] = [
+  { id: 'marmara', name: 'Marmara Net', note: 'Ucuz tarifeler, düşük kurulum ücreti.' },
+  { id: 'anadolu', name: 'Anadolu Fiber', note: 'Dengeli fiyat; küçükten omurgaya geniş seçenek.' },
+  { id: 'bogaz', name: 'Boğaz Telekom', note: 'Kurulum ücreti almaz; günlük ücreti daha yüksektir.' },
+  { id: 'kalkan', name: 'Kalkan Net', note: 'Pahalıdır ama DDoS saldırılarını kendi hattında süzer.' },
+];
+
+/** Tarifeler hıza, aynı hızda günlük ücrete göre sıralıdır. */
 export const ISP_PLANS: readonly IspPlan[] = [
-  { id: 'isp_s', name: { real: 'Fiber 200 Mbps', fict: 'Fiber 200 Mbps' }, mbps: 200, dailyCost: 40, setupFee: 100, note: 'Küçük tesis için yeterli.' },
-  { id: 'isp_m', name: { real: 'Kurumsal 1 Gbps', fict: 'Kurumsal 1 Gbps' }, mbps: 1000, dailyCost: 150, setupFee: 300, note: 'Büyüyen tesis için.' },
-  { id: 'isp_l', name: { real: 'Omurga 10 Gbps', fict: 'Omurga 10 Gbps' }, mbps: 10000, dailyCost: 600, setupFee: 900, note: 'Büyük tesis; çekirdek anahtar gerektirir.' },
+  { id: 'isp_mn100', provider: 'marmara', name: { real: 'Marmara 100 Mbps', fict: 'Marmara 100 Mbps' }, mbps: 100, dailyCost: 22, setupFee: 60, note: 'En ucuz hat; tek raf için.' },
+  { id: 'isp_s', provider: 'anadolu', name: { real: 'Fiber 200 Mbps', fict: 'Fiber 200 Mbps' }, mbps: 200, dailyCost: 40, setupFee: 100, note: 'Küçük tesis için yeterli.' },
+  { id: 'isp_bt200', provider: 'bogaz', name: { real: 'Esnek 200 Mbps', fict: 'Esnek 200 Mbps' }, mbps: 200, dailyCost: 52, setupFee: 0, note: 'Kurulum ücreti yok; günlüğü daha pahalı.' },
+  { id: 'isp_mn300', provider: 'marmara', name: { real: 'Marmara 300 Mbps', fict: 'Marmara 300 Mbps' }, mbps: 300, dailyCost: 58, setupFee: 120, note: 'Ucuz ara basamak.' },
+  { id: 'isp_an500', provider: 'anadolu', name: { real: 'Fiber 500 Mbps', fict: 'Fiber 500 Mbps' }, mbps: 500, dailyCost: 85, setupFee: 200, note: 'Orta boy tesis için.' },
+  { id: 'isp_kn500', provider: 'kalkan', name: { real: 'Korumalı 500 Mbps', fict: 'Korumalı 500 Mbps' }, mbps: 500, dailyCost: 130, setupFee: 300, scrubMbps: 1000, note: '1.000 Mbps saldırı trafiğini hatta süzer.' },
+  { id: 'isp_m', provider: 'anadolu', name: { real: 'Kurumsal 1 Gbps', fict: 'Kurumsal 1 Gbps' }, mbps: 1000, dailyCost: 150, setupFee: 300, note: 'Büyüyen tesis için.' },
+  { id: 'isp_mn1000', provider: 'marmara', name: { real: 'Marmara 1 Gbps', fict: 'Marmara 1 Gbps' }, mbps: 1000, dailyCost: 165, setupFee: 250, note: 'Kurulumu ucuz, günlüğü biraz pahalı.' },
+  { id: 'isp_bt1000', provider: 'bogaz', name: { real: 'Esnek 1 Gbps', fict: 'Esnek 1 Gbps' }, mbps: 1000, dailyCost: 190, setupFee: 0, note: 'Kurulum ücreti yok; sık tarife değiştirenler için.' },
+  { id: 'isp_kn2000', provider: 'kalkan', name: { real: 'Korumalı 2 Gbps', fict: 'Korumalı 2 Gbps' }, mbps: 2000, dailyCost: 360, setupFee: 600, scrubMbps: 4000, note: '4.000 Mbps saldırı trafiğini hatta süzer.' },
+  { id: 'isp_an2500', provider: 'anadolu', name: { real: 'Kurumsal 2,5 Gbps', fict: 'Kurumsal 2,5 Gbps' }, mbps: 2500, dailyCost: 290, setupFee: 500, note: '1 Gbps yetmeyen tesis için.' },
+  { id: 'isp_bt5000', provider: 'bogaz', name: { real: 'Esnek 5 Gbps', fict: 'Esnek 5 Gbps' }, mbps: 5000, dailyCost: 520, setupFee: 0, note: 'Kurulum ücreti yok; çekirdek anahtar gerektirir.' },
+  { id: 'isp_l', provider: 'anadolu', name: { real: 'Omurga 10 Gbps', fict: 'Omurga 10 Gbps' }, mbps: 10000, dailyCost: 600, setupFee: 900, note: 'Büyük tesis; çekirdek anahtar gerektirir.' },
+  { id: 'isp_kn10000', provider: 'kalkan', name: { real: 'Korumalı 10 Gbps', fict: 'Korumalı 10 Gbps' }, mbps: 10000, dailyCost: 820, setupFee: 1200, scrubMbps: 10000, note: '10.000 Mbps saldırı trafiğini hatta süzer; çekirdek anahtar gerektirir.' },
 ];
 
 function byId<T extends { id: string }>(list: readonly T[], id: string | null | undefined): T | undefined {

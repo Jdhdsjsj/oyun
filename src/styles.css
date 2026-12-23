@@ -875,3 +875,7 @@ ul.plain:has(> .line), .incident-list { padding-left: 0; list-style: none; }
 .ach.is-got { border-style: solid; border-color: color-mix(in srgb, var(--amber) 55%, var(--line-2)); background: color-mix(in srgb, var(--amber) 9%, transparent); color: var(--muted); }
 .ach.is-got > svg { color: var(--amber); opacity: 1; }
 .ach.is-got strong { color: var(--text); }
+
+/* ------------------------------------------------------------------ internet sağlayıcıları */
+.provider { display: grid; gap: 6px; margin-bottom: 12px; }
+.provider-name { font-size: 13px; font-weight: 600; color: var(--text); display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }

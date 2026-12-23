@@ -1,6 +1,6 @@
 /** Ağ, arıza araştırma, şirket ve tesis yönetimi pencereleri. */
 import { useState, type ReactElement } from 'react';
-import { ISP_PLANS, objectDisplayName } from '../sim/catalog';
+import { ISP_PLANS, ISP_PROVIDERS, objectDisplayName } from '../sim/catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS, companyHex } from '../sim/company';
 import { CONFIG, OBJECTS, ROOMS } from '../sim/config';
 import { usedSlots } from '../sim/capacity';
@@ -64,22 +64,27 @@ export function NetworkModal({ state, snap, actions, onClose }: Props): ReactEle
         </section>
         <section>
           <h3 className="sub">İnternet tarifesi</h3>
-          <ul className="plans">
-            {ISP_PLANS.map((plan) => {
-              const current = state.net.plan === plan.id;
-              return (
-                <li key={plan.id} className={`plan${current ? ' is-current' : ''}`} data-plan={plan.id}>
-                  <div>
-                    <strong>{plan.name.fict}</strong>
-                    <span>{plan.note} Günlük {money(plan.dailyCost)} · kurulum {money(plan.setupFee)}</span>
-                  </div>
-                  {current ? <span className="chip tone-good"><IconCheck /> Kullanılıyor</span> : (
-                    <button type="button" className="btn btn-xs" onClick={() => actions.setIspPlan(plan.id)}>Geç</button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          {ISP_PROVIDERS.map((provider) => (
+            <div key={provider.id} className="provider" data-provider={provider.id}>
+              <h4 className="provider-name">{provider.name} <span className="plan-meta">{provider.note}</span></h4>
+              <ul className="plans">
+                {ISP_PLANS.filter((plan) => plan.provider === provider.id).map((plan) => {
+                  const current = state.net.plan === plan.id;
+                  return (
+                    <li key={plan.id} className={`plan${current ? ' is-current' : ''}`} data-plan={plan.id}>
+                      <div>
+                        <strong>{plan.name.fict}</strong>
+                        <span>{plan.note} Günlük {money(plan.dailyCost)} · kurulum {plan.setupFee > 0 ? money(plan.setupFee) : 'ücretsiz'}</span>
+                      </div>
+                      {current ? <span className="chip tone-good"><IconCheck /> Kullanılıyor</span> : (
+                        <button type="button" className="btn btn-xs" onClick={() => actions.setIspPlan(plan.id)}>Geç</button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
           {state.net.plan && <button type="button" className="btn btn-xs" onClick={() => actions.setIspPlan(null)}>Tarifeyi iptal et</button>}
         </section>
       </div>

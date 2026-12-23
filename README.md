@@ -47,7 +47,7 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Odalar:** Sunucu odası, enerji odası (güç ünitesi, UPS, jeneratör), operasyon odası (çalışan masaları) ve satın alınınca açılan **ikinci sunucu salonu**. Kapılı cam bölmelerle ayrılır; duvarlar ısıyı da ayırır.
 - **Altyapı ısısı:** Güç üniteleri, UPS, çalışan jeneratör ve dolu masalar bulundukları odayı ısıtır; 30 °C üstünde güç üniteleri daha az güç dağıtır. Her odaya soğutucu konabilir.
 - **Taşıma:** Seçili nesnede "Taşı" — nesne içindekilerle birlikte, ücretsiz olarak yeni yerine gider.
-- **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde kasa boş açılır. Anakartı, işlemciyi ve güç kaynağını yerlerine tıklayarak takarsın; her kabloyu (anakart, işlemci, disk, varsa ekran kartı) kendi bağlantı noktasına tıklayarak bağlarsın. Bellek, disk ve ekran kartı yuvaları da tıklanır. Montaj bitmeden sunucu rafa takılamaz. Güç kaynağı yetmezse pencere uygun olanı önerir (12 güç kaynağı, 450 W – 4800 W, yedekli seçenekler).
+- **3D sunucu montajı:** "Parçalardan sunucu topla" penceresinde kasa boş açılır. Anakartı, işlemciyi ve güç kaynağını yerlerine tıklayarak takarsın; her kabloyu (anakart, işlemci, disk, varsa ekran kartı) kendi bağlantı noktasına tıklayarak bağlarsın. Bellek, disk ve ekran kartı yuvaları da tıklanır. Montaj bitmeden sunucu rafa takılamaz. Güç kaynağı yetmezse pencere uygun olanı önerir (12 güç kaynağı, 450 W – 4800 W, yedekli seçenekler). İşlemci listesinde 20 model var (iki platformda 8 – 96 çekirdek; ucuz ama çok tüketen ve pahalı ama az tüketen seçenekler).
 - **Şablonlar ve toplu kurulum:** kaydedilen şablonla "Rafı doldur".
 - **Beş iş türü:** web, yapay zekâ, oyun sunucusu, video, bulut yedekleme; her birinin güvenilirlik düzeyi var.
 - **Ağ:** internet tarifeleri, anahtar girişleri; raf kendiliğinden en yakın anahtara bağlanır ya da kablosunu elle istediğin anahtara takarsın.
@@ -66,6 +66,7 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **İnternet sağlayıcıları:** dört sağlayıcı, 14 tarife (100 Mbps – 10 Gbps): ucuz Marmara Net, dengeli Anadolu Fiber, kurulum ücreti almayan Boğaz Telekom, DDoS saldırısını hatta süzen Kalkan Net.
 - **Arayüz temaları:** varsayılan tam siyah; beyaz (Buz) ve Gece Mavisi seçenek. Siyah temada 3D sahnenin zemini de siyahtır.
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.
 

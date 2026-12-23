@@ -119,6 +119,9 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('n');
   await page.waitForSelector('[data-plan="isp_s"]');
+  const isp = await G(page, () => ({ providers: Array.from(document.querySelectorAll('[data-provider]')).map((e) => e.getAttribute('data-provider')).join(), plans: document.querySelectorAll('[data-plan]').length, free: /kurulum ücretsiz/.test(document.querySelector('[data-plan="isp_bt200"]')?.textContent ?? ''), shield: /saldırı trafiğini hatta süzer/.test(document.querySelector('[data-plan="isp_kn500"]')?.textContent ?? '') }));
+  check('Ağ penceresinde dört internet sağlayıcısı ve on dört tarife listelenir (kurulumsuz ve saldırı korumalı seçenekler dahil)', isp.providers === 'marmara,anadolu,bogaz,kalkan' && isp.plans === 14 && isp.free && isp.shield, JSON.stringify(isp));
+  await shot(page, 'v3-03-saglayicilar');
   await page.click('[data-plan="isp_s"] button');
   s = await st(page);
   check('İnternet tarifesi seçildi: hız ve kurulum ücreti', s.plan === 'isp_s' && s.net === 200 && s.cpu === 48, JSON.stringify({ net: s.net, cpu: s.cpu }));
