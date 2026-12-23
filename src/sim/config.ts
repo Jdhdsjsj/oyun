@@ -107,9 +107,15 @@ export type ObjectTypeId = keyof typeof OBJECTS;
 
 export const CONFIG = {
   /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
-  saveVersion: 4,
+  saveVersion: 5,
 
-  grid: { w: 28, d: 14 },
+  /**
+   * Bina katlıdır. Her kat `floorW` kare genişliğindedir; katlar ızgarada yan yana tutulur
+   * (kat k'nin kareleri x = k·floorW … (k+1)·floorW − 1). Sahne her seferinde tek katı gösterir.
+   */
+  grid: { w: 56, d: 14 },
+  floorW: 28,
+  floors: 2,
   /** v4'te odalar büyüdü: eski ızgaranın derinliği, ikinci salonun eski başlangıcı ve sağa kaydığı kare sayısı. */
   oldLayout: { d: 10, w: 24, hallX: 14, hallShift: 4 },
   /** İkinci salon eklenmeden önceki ızgara genişliği; eski kayıtların sıcaklık haritası buna göre taşınır. */
@@ -312,6 +318,23 @@ export const ROOMS: readonly RoomDef[] = [
     id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 18, x1: 27, z0: 0, z1: 13, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
     hint: 'Satın alınınca açılan ikinci salon. Kendi soğutmasını ister; güç ve ağ ortaktır.', color: 0x5be38c, price: 18000,
   },
+  // ---- 1. kat: zemin katla aynı ölçüde dört oda; her biri ayrı satın alınır.
+  {
+    id: 'kat1a', name: '1. kat A salonu', x0: 28, x1: 37, z0: 0, z1: 13, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
+    hint: 'Üst kattaki ilk sunucu salonu. Kendi soğutmasını ister; güç ve ağ bütün binada ortaktır.', color: 0x3fe0d0, price: 26000,
+  },
+  {
+    id: 'kat1enerji', name: '1. kat enerji odası', x0: 38, x1: 45, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
+    hint: 'Üst kattaki enerji odası: zemin kattaki oda dolduğunda ek güç üniteleri, UPS ve jeneratör için.', color: 0xffb547, price: 12000,
+  },
+  {
+    id: 'kat1ofis', name: '1. kat ofis', x0: 38, x1: 45, z0: 6, z1: 13, kinds: ['desk', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
+    hint: 'Üst kattaki ofis: büyüyen ekip için ek masalar.', color: 0x5aaaff, price: 9000,
+  },
+  {
+    id: 'kat1b', name: '1. kat B salonu', x0: 46, x1: 55, z0: 0, z1: 13, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
+    hint: 'Üst kattaki ikinci sunucu salonu.', color: 0x5be38c, price: 26000,
+  },
 ];
 
 /**
@@ -323,7 +346,39 @@ export const WALLS: readonly WallDef[] = [
   { axis: 'x', at: 10, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
   { axis: 'z', at: 6, from: 10, to: 18, doors: [[11.1, 12.9], [15.1, 16.9]] },
   { axis: 'x', at: 18, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
+  // 1. kat (x = 28'den başlar)
+  { axis: 'x', at: 38, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
+  { axis: 'z', at: 6, from: 38, to: 46, doors: [[39.1, 40.9], [43.1, 44.9]] },
+  { axis: 'x', at: 46, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
 ];
+
+/** Katların adları (kat sırasıyla). */
+export const FLOOR_NAMES = ['Zemin kat', '1. kat'] as const;
+
+/** Izgaradaki x konumunun katı. */
+export function floorOf(x: number): number {
+  return Math.max(0, Math.min(CONFIG.floors - 1, Math.floor(x / CONFIG.floorW)));
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/** Karenin okunur adı: kat içindeki sütun harfi ve satır numarası ("D5", "AB14"); üst katlarda kat adı eklenir. */
+export function cellName(x: number, z: number): string {
+  const floor = floorOf(x);
+  const column = ((Math.floor(x) % CONFIG.floorW) + CONFIG.floorW) % CONFIG.floorW;
+  const letters = column < 26 ? LETTERS[column] : `${LETTERS[Math.floor(column / 26) - 1] ?? ''}${LETTERS[column % 26]}`;
+  return `${letters}${z + 1}${floor > 0 ? ` (${FLOOR_NAMES[floor] ?? `${floor}. kat`})` : ''}`;
+}
+
+/** Odanın katı. */
+export function roomFloor(room: { x0: number }): number {
+  return floorOf(room.x0);
+}
+
+/** Bölme duvarının katı: 'x' ekseninde duvarın konumundan, 'z' ekseninde başlangıcından anlaşılır. */
+export function wallFloor(wall: { axis: 'x' | 'z'; at: number; from: number }): number {
+  return floorOf(wall.axis === 'x' ? wall.at : wall.from);
+}
 
 /** Her karenin oda numarası (ROOMS sırası; oda dışı −1). Isı hesabında duvarlar bu haritayla ayrılır. */
 export const ROOM_MAP: readonly number[] = (() => {

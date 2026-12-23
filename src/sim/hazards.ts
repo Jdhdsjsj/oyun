@@ -11,7 +11,7 @@
  * Bu dosyadaki fonksiyonlar bildirim üretir ama göndermez; bildirimleri motor (engine.stepTick) yayınlar.
  */
 import { isRack } from './capacity';
-import { CONFIG, DIFFICULTIES, FLOOD_SENSITIVE, HAZARDS, objectDef, roomAt, ROOMS } from './config';
+import { cellName, CONFIG, DIFFICULTIES, FLOOD_SENSITIVE, HAZARDS, objectDef, roomAt, ROOMS } from './config';
 import { headCount, staffEfficiency } from './crew';
 import { distanceToFootprint, objectFootprint } from './grid';
 import { clamp, safe } from './num';
@@ -50,10 +50,9 @@ export interface HazardTarget {
   roomId?: string;
 }
 
-const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 function label(obj: PlacedObject): string {
-  return `${objectDef(obj.type)?.name ?? 'Nesne'} ${COLS[obj.x] ?? '?'}${obj.z + 1}`;
+  return `${objectDef(obj.type)?.name ?? 'Nesne'} ${cellName(obj.x, obj.z)}`;
 }
 
 function tl(value: number): string {

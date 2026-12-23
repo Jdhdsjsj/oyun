@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CONFIG, OBJECTS, objectDef, type ObjectTypeId, ROOMS, WALLS } from '../sim/config';
+import { CONFIG, floorOf, OBJECTS, objectDef, type ObjectTypeId, roomFloor, ROOMS, wallFloor, WALLS } from '../sim/config';
 import { isRunning } from '../sim/capacity';
 import type { Snapshot } from '../sim/engine';
 import { lockedRooms } from '../sim/engine';
@@ -16,7 +16,7 @@ import { heatColor } from '../sim/thermal';
 import type { GameState, PlacedObject, Rot, ServerUnit } from '../sim/types';
 import { mergeGeometries, PartBatch, type BatchMaterial } from './batch';
 import {
-  cellCenter, cellFromWorld, footprintCenter, objectBounds, pickObject, rayPlaneY, roomSize, rotationAngle,
+  cellCenter, cellFromWorld, footprintCenter, objectBounds, pickObject, rayPlaneY, roomSize, rotationAngle, VIEW,
   type Vec3,
 } from './layout';
 import { COLORS, fanSpecs, objectParts, serverVisuals, statusLeds, type LedSpec, type MatKey } from './parts';
@@ -191,7 +191,13 @@ export class SceneView {
   private selectedId: number | null = null;
   private hoverId: number | null = null;
   private cursorCell: { x: number; z: number } | null = null;
-  private keyboardCell: { x: number; z: number } = { x: Math.floor(CONFIG.grid.w / 2), z: Math.floor(CONFIG.grid.d / 2) };
+  private keyboardCell: { x: number; z: number } = { x: Math.floor(VIEW.w / 2), z: Math.floor(VIEW.d / 2) };
+  /** Gösterilen kat. Sahne her seferinde tek katı çizer; bütün katlar aynı yerde durur. */
+  private floor = 0;
+  /** Bütün katlarıyla oyun durumu (`state` yalnızca etkin kattaki nesneleri taşır). */
+  private fullState: GameState | null = null;
+  /** Her katın bölme duvarları, oda çizgileri ve tabelaları. */
+  private readonly floorGroups: THREE.Group[] = [];
   private usingKeyboard = false;
   private pointerInside = false;
   private pointerDirty = false;
@@ -375,8 +381,8 @@ export class SceneView {
     }
 
     // Isı haritası: kare başına bir piksel; doğrusal süzme geçişleri yumuşatır.
-    const gw = CONFIG.grid.w;
-    const gd = CONFIG.grid.d;
+    const gw = VIEW.w;
+    const gd = VIEW.d;
     this.heatData = new Uint8Array(gw * gd * 4);
     this.heatTexture = new THREE.DataTexture(this.heatData, gw, gd, THREE.RGBAFormat);
     this.heatTexture.colorSpace = THREE.SRGBColorSpace;
@@ -594,7 +600,7 @@ export class SceneView {
     const move = (dx: number, dz: number): void => {
       const base = this.usingKeyboard ? this.keyboardCell : (this.cursorCell ?? this.keyboardCell);
       this.keyboardCell = {
-        x: THREE.MathUtils.clamp(base.x + dx, 0, CONFIG.grid.w - 1),
+        x: THREE.MathUtils.clamp(base.x + dx, this.floor * VIEW.w, (this.floor + 1) * VIEW.w - 1),
         z: THREE.MathUtils.clamp(base.z + dz, 0, CONFIG.grid.d - 1),
       };
       this.usingKeyboard = true;
@@ -638,7 +644,33 @@ export class SceneView {
 
   // ---------------------------------------------------------------- dış arayüz
 
-  setState(state: GameState, snap: Snapshot): void {
+  /** Gösterilen katı değiştirir. */
+  setFloor(floor: number): void {
+    const next = THREE.MathUtils.clamp(Math.floor(floor), 0, CONFIG.floors - 1);
+    if (next === this.floor) return;
+    this.floor = next;
+    this.floorGroups.forEach((group, i) => { group.visible = i === next; });
+    this.keyboardCell = { x: (this.keyboardCell.x % VIEW.w) + next * VIEW.w, z: this.keyboardCell.z };
+    this.netSignature = '';
+    if (this.fullState && this.snap) this.setState(this.fullState, this.snap);
+    this.updateHeatTexture();
+    this.pointerDirty = true;
+  }
+
+  get activeFloor(): number {
+    return this.floor;
+  }
+
+  /** Test ve tanılama için: etkin katta çizilen nesnelerin kimlikleri. */
+  shownObjectIds(): number[] {
+    return (this.state?.objects ?? []).map((o) => o.id);
+  }
+
+  setState(full: GameState, snap: Snapshot): void {
+    this.fullState = full;
+    // Sahne tek katı gösterir: yalnızca etkin kattaki nesneler çizilir, seçilir ve üzerine gelinir.
+    const shown = full.objects.filter((o) => floorOf(o.x) === this.floor);
+    const state: GameState = shown.length === full.objects.length ? full : { ...full, objects: shown };
     this.state = state;
     this.snap = snap;
     const locked = lockedRooms(state);
@@ -646,12 +678,13 @@ export class SceneView {
     const sig = state.objects
       .map((o) => `${o.id},${o.type},${o.x},${o.z},${o.rot},${o.enabled ? 1 : 0},${o.servers.map((s) => `${s.id}:${s.spec.slots}${s.spec.gpu > 0 ? 'g' : ''}${s.spec.cpu}${s.enabled ? 1 : 0}${isRunning(s) ? 1 : 0}`).join('.')}`)
       .join(';');
-    if (sig !== this.signature) {
-      this.signature = sig;
+    const signature = `${this.floor}|${sig}`;
+    if (signature !== this.signature) {
+      this.signature = signature;
       this.rebuild();
     }
     this.updateDynamicInfo();
-    this.extras.sync(state, snap, objectMatrix, (obj) => rotationAngle(obj.rot));
+    this.extras.sync(full, snap, objectMatrix, (obj) => rotationAngle(obj.rot), (obj) => floorOf(obj.x) === this.floor, this.floor === 0);
     if (this.selectedId !== null && !state.objects.some((o) => o.id === this.selectedId)) this.selectedId = null;
     this.updateSelection();
     this.pointerDirty = true;
@@ -852,9 +885,15 @@ export class SceneView {
 
   /** Odaları ayıran cam bölmeler, kapı çerçeveleri, zemin renkleri ve oda tabelaları. */
   private buildPartitions(): void {
+    for (let floor = 0; floor < CONFIG.floors; floor++) this.buildFloor(floor);
+  }
+
+  /** Bir katın bölmeleri. Katlar aynı yerde çizilir; yalnızca etkin katın grubu görünür. */
+  private buildFloor(floor: number): void {
     const group = new THREE.Group();
     const keep = <T extends { dispose(): void }>(x: T): T => { this.extraDisposables.push(x); return x; };
-    const gw = CONFIG.grid.w, gd = CONFIG.grid.d;
+    const gw = VIEW.w, gd = VIEW.d;
+    const x0 = floor * VIEW.w;
     const glass = keep(new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false }));
     const frame = keep(new THREE.MeshStandardMaterial({ color: 0x2c3a52, roughness: 0.45, metalness: 0.7 }));
     const box = keep(new THREE.BoxGeometry(1, 1, 1));
@@ -865,7 +904,12 @@ export class SceneView {
       group.add(m);
     };
     const H = 2.7;
-    for (const wall of WALLS) {
+    for (const raw of WALLS) {
+      if (wallFloor(raw) !== floor) continue;
+      // Duvarın kat içindeki yeri
+      const wall = raw.axis === 'x'
+        ? { ...raw, at: raw.at - x0 }
+        : { ...raw, from: raw.from - x0, to: raw.to - x0, doors: raw.doors.map(([a, b]): [number, number] => [a - x0, b - x0]) };
       const fixed = wall.at - (wall.axis === 'x' ? gw : gd) / 2;
       const shift = (wall.axis === 'x' ? gd : gw) / 2;
       // Duvar boyunca uzanan bir parça: `along` orta nokta, `len` uzunluk, `thick` kalınlık.
@@ -895,7 +939,9 @@ export class SceneView {
         piece(glass, d1 - d0, H - 2.32, 0.04, (d0 + d1) / 2, 2.32 + (H - 2.32) / 2);
       }
     }
-    for (const room of ROOMS) {
+    for (const def of ROOMS) {
+      if (roomFloor(def) !== floor) continue;
+      const room = { ...def, x0: def.x0 - x0, x1: def.x1 - x0 };
       const w = room.x1 - room.x0 + 1, d = room.z1 - room.z0 + 1;
       const cx = (room.x0 + room.x1 + 1) / 2 - gw / 2, cz = (room.z0 + room.z1 + 1) / 2 - gd / 2;
       // Zemin kenarında odanın rengiyle ince bir çizgi
@@ -935,6 +981,8 @@ export class SceneView {
       sign.position.set(cx, room.z0 === 0 ? 2.75 : 2.42, room.z0 - gd / 2 + 0.05);
       group.add(sign);
     }
+    group.visible = floor === this.floor;
+    this.floorGroups[floor] = group;
     this.scene.add(group);
   }
 
@@ -1046,7 +1094,7 @@ export class SceneView {
       });
       this.fireLight.position.set(0, b.max.y + 0.4, 0);
     }
-    const flooded = hazard && hazard.kind === 'su' && !hazard.mitigated ? ROOMS.find((r) => r.id === hazard.roomId) : undefined;
+    const flooded = hazard && hazard.kind === 'su' && !hazard.mitigated ? ROOMS.find((r) => r.id === hazard.roomId && roomFloor(r) === this.floor) : undefined;
     if (this.floodMesh) {
       this.floodMesh.visible = !!flooded;
       if (flooded) {
@@ -1068,13 +1116,13 @@ export class SceneView {
   private updateHeatTexture(): void {
     const state = this.state;
     if (!state) return;
-    const gw = CONFIG.grid.w;
-    const gd = CONFIG.grid.d;
+    const gw = VIEW.w;
+    const gd = VIEW.d;
     for (let z = 0; z < gd; z++) {
       // Doku satırları dünyada +Z'den −Z'ye gider; ızgara satırı ters çevrilerek yazılır.
       const row = gd - 1 - z;
       for (let x = 0; x < gw; x++) {
-        const [r, g, b] = heatColor(state.temps[z * gw + x] ?? CONFIG.thermal.ambient);
+        const [r, g, b] = heatColor(state.temps[z * CONFIG.grid.w + this.floor * gw + x] ?? CONFIG.thermal.ambient);
         const i = (row * gw + x) * 4;
         this.heatData[i] = r;
         this.heatData[i + 1] = g;
@@ -1138,7 +1186,7 @@ export class SceneView {
     } else if (this.pointerInside) {
       const { origin, dir } = this.currentRay();
       const hit = rayPlaneY(origin, dir, 0);
-      cell = hit ? cellFromWorld(hit.x, hit.z) : null;
+      cell = hit ? cellFromWorld(hit.x, hit.z, this.floor) : null;
       if (state && !this.placement) hover = pickObject(origin, dir, state.objects);
     }
     this.cursorCell = cell;

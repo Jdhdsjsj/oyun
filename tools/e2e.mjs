@@ -101,7 +101,7 @@ try {
   // ============================================================ A) Yeni oyun: 6 adımlı kurulum
   page = await newPage();
   s = await st(page);
-  check('Yeni oyun: v4 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 4 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
+  check('Yeni oyun: v5 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 5 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
   const look = await G(page, () => ({ theme: document.documentElement.dataset.theme, scheme: getComputedStyle(document.documentElement).colorScheme, body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.querySelector('.topbar, header') ?? document.body).backgroundColor, scene: window.__servercore.scene().scene.background.getHex() }));
   check('Varsayılan arayüz tam siyahtır: sayfa zemini ve 3D sahnenin zemini siyah', look.theme === 'siyah' && look.scheme === 'dark' && look.body === 'rgb(0, 0, 0)' && look.scene === 0, JSON.stringify(look));
   check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
@@ -575,7 +575,7 @@ try {
   await page.waitForTimeout(400);
   s = await st(page);
   const v1 = JSON.parse(V1_SAVE).state;
-  check('v1 kaydı v4\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 4 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
+  check('v1 kaydı v5\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 5 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
   check('Taşınan tesis hizmet vermeye devam eder', s.service === 1 && s.income > 0 && s.unconnected === 0);
   const raw = await G(page, () => JSON.parse(localStorage.getItem('servercore.save.manual')).version);
   check('Diskteki eski kayıt yükleme sırasında değiştirilmez', raw === 1, `sürüm ${raw}`);
@@ -633,6 +633,50 @@ try {
   check('Hedefler ve başarımlar penceresi (B): dört aşama, on dört başarım, kazanılanlar işaretli', prog.stages === 'done,now,next,next' && prog.badges === 14 && prog.got.includes('ilk_sunucu') && prog.fits && /Kolay/.test(await txt(page, '.modal')), JSON.stringify(prog));
   await shot(page, 'v3-01-hedefler');
   await closeModal(page);
+  // Ekipler: aynı işe birden çok çalışan.
+  await place(page, 'desk', 11, 8);
+  await place(page, 'desk', 12, 8);
+  await place(page, 'desk', 16, 12);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('t');
+  await page.waitForSelector('[data-hire="satis"]');
+  await page.click('[data-hire="satis"]');
+  await page.waitForSelector('[data-hire-more="satis"]');
+  await page.click('[data-hire-more="satis"]');
+  await page.waitForTimeout(200);
+  const team = await G(page, () => ({ staff: window.__servercore.store.state.staff.join(), chip: document.querySelector('[data-team="satis"]')?.textContent, fire: document.querySelector('[data-fire="satis"]')?.textContent, wages: window.__servercore.store.getSnapshot().snap.dailyWages, eff: window.__servercore.store.getSnapshot().snap.staffEff.satis }));
+  check('Aynı işe ikinci çalışan alınır: ekip 2 kişi, maaş iki katı, etki 1,5 kat', team.staff === 'satis,satis' && /2 kişi/.test(team.chip ?? '') && /Bir kişiyi çıkar/.test(team.fire ?? '') && team.wages === 320 && Math.abs(team.eff - 1.5) < 1e-9, JSON.stringify(team));
+  await page.click('[data-hire-more="satis"]');
+  await page.waitForTimeout(200);
+  const full = await G(page, () => { const b = document.querySelector('[data-hire-more="satis"]'); return { n: window.__servercore.store.state.staff.length, off: b.getAttribute('aria-disabled'), why: b.getAttribute('title') }; });
+  check('Bir işte en çok üç kişi çalışır: üçüncüden sonra düğme pasifleşir ve nedenini söyler', full.n === 3 && full.off === 'true' && /en çok 3 kişi/.test(full.why ?? ''), JSON.stringify(full));
+  await page.click('[data-fire="satis"]');
+  await page.waitForTimeout(150);
+  check('Ekipten çıkarma kişi kişidir', (await G(page, () => window.__servercore.store.state.staff.join())) === 'satis,satis');
+  await page.waitForTimeout(400);
+  const figs = await G(page, () => window.__servercore.scene().extrasInfo().figures.map((f) => f.role).join());
+  check('Sahnede ekipteki her kişi için bir figür var', figs === 'satis,satis', figs);
+  // Katlar: üst kat odaları Tesis penceresinden satın alınır.
+  const upRooms = await G(page, () => Array.from(document.querySelectorAll('[data-unlock]')).map((b) => b.getAttribute('data-unlock')).join());
+  const moneyBeforeFloor = (await st(page)).money;
+  await page.click('[data-unlock="kat1a"]');
+  await page.waitForTimeout(200);
+  check('Tesis penceresinde üst katın dört odası satın alınabilir; A salonu ₺26.000', /kat1a/.test(upRooms) && /kat1enerji/.test(upRooms) && /kat1ofis/.test(upRooms) && /kat1b/.test(upRooms) && moneyBeforeFloor - (await st(page)).money === 26000, upRooms);
+  await closeModal(page);
+  const floorBtns = await G(page, () => Array.from(document.querySelectorAll('[data-floor]')).map((b) => `${b.getAttribute('data-floor')}:${b.getAttribute('aria-checked')}`).join());
+  await page.click('[data-floor="1"]');
+  await page.waitForTimeout(400);
+  const up0 = await G(page, () => ({ floor: window.__servercore.scene().activeFloor, shown: window.__servercore.scene().shownObjectIds().length, all: window.__servercore.store.state.objects.length, figs: window.__servercore.scene().extrasInfo().figures.length }));
+  check('Kat seçici: 1. kata geçilince yalnızca o katın nesneleri görünür (boş), zemin kattaki çalışanlar görünmez', floorBtns === '1:false,0:true' && up0.floor === 1 && up0.shown === 0 && up0.all > 0 && up0.figs === 0, JSON.stringify({ floorBtns, up0 }));
+  await place(page, 'rack_s', 31, 3);
+  const upRack = await G(page, () => { const st = window.__servercore.store.state; const o = st.objects.find((x) => x.x === 31 && x.z === 3); return o ? { type: o.type, shown: window.__servercore.scene().shownObjectIds().includes(o.id), label: document.querySelector('.detail h2, .detail .panel-title')?.textContent ?? '', sub: document.querySelector('.detail .panel-sub')?.textContent ?? '' } : null; });
+  check('1. kata raf kurulur: nesne üst katın karesindedir ve adı katı söyler', !!upRack && upRack.type === 'rack_s' && upRack.shown && /1\. kat A salonu/.test(upRack.sub) , JSON.stringify(upRack));
+  await shot(page, 'v3-04-ust-kat');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('k');
+  await page.waitForTimeout(400);
+  const down = await G(page, () => { const sc = window.__servercore.scene(); const st = window.__servercore.store.state; const up = st.objects.find((x) => x.x === 31 && x.z === 3); return { floor: sc.activeFloor, hidesUpper: !sc.shownObjectIds().includes(up.id), shown: sc.shownObjectIds().length, figs: sc.extrasInfo().figures.length }; });
+  check('K tuşu zemin kata döndürür: üst kattaki raf görünmez, zemin kattakiler ve çalışanlar görünür', down.floor === 0 && down.hidesUpper && down.shown > 0 && down.figs === 2, JSON.stringify(down));
   // Avlu: güneş panelleri araştırmadan sonra, jeneratörün dış ünitesi jeneratör kurulunca görünür.
   const yard0 = await G(page, () => window.__servercore.scene().extrasInfo());
   await patch(page, (st) => { st.research.done = ['dagitim', 'gunes']; });

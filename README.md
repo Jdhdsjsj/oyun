@@ -66,6 +66,8 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **Katlar (3.3.0):** bina iki katlıdır. Sol kenardaki kat seçiciyle ya da `K` tuşuyla zemin kat ile 1. kat arasında geçilir; sahne her seferinde tek katı gösterir. 1. katta zemin katla aynı ölçüde dört oda vardır (A ve B sunucu salonu ₺26.000, enerji odası ₺12.000, ofis ₺9.000); her biri Tesis penceresinden ayrı satın alınır. Güç ve ağ bütün binada ortaktır, ısı oda oda ayrıdır.
+- **Ekipler (3.3.0):** aynı işe en çok üç kişi alınabilir. İki kişi 1,5 kat, üç kişi 1,8 kat etki eder; herkes ayrı maaş alır ve ayrı masa ister. Maaş düzeyi, vardiya ve moral ekip için ortaktır. İki güvenlik görevlisi kamerasız odada da hırsızı kesin yakalar.
 - **Büyük odalar (3.2.0):** sunucu odası ve ikinci salon 10×14, enerji odası 8×6, operasyon odası 8×8 kare. Eski kayıtlar açılır: ilk üç odadaki nesneler yerinde kalır, ikinci salondakiler salonla birlikte kayar.
 - **İnternet sağlayıcıları:** dört sağlayıcı, 14 tarife (100 Mbps – 10 Gbps): ucuz Marmara Net, dengeli Anadolu Fiber, kurulum ücreti almayan Boğaz Telekom, DDoS saldırısını hatta süzen Kalkan Net.
 - **Arayüz temaları:** varsayılan tam siyah; beyaz (Buz) ve Gece Mavisi seçenek. Siyah temada 3D sahnenin zemini de siyahtır.
@@ -102,6 +104,8 @@ Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekte
 - Jeneratörün kendisi enerji odasına kurulur; dışarıda görünen yakıt tankı ve egzoz bacasıdır.
 - Çalışan figürleri hedeflerine düz yürür; duvarların içinden geçebilirler.
 - Hedef aşamaları para ödülü vermez.
+- Sahne aynı anda tek katı gösterir; katlar üst üste çizilmez, katlar arasında merdiven ya da asansör modeli yoktur.
+- Ekipte maaş düzeyi ve vardiya kişi başına değil ekip içindir; çalışanların konforu yalnızca zemin kattaki operasyon odasının sıcaklığına bakar.
 - Akıcılık yalnızca ekran kartı olmayan derleme makinesinde ölçüldü; kendi bilgisayarındaki değeri Menü → Grafik kalitesi altında görürsün.
 - Sesler tarayıcıda ilk tıklamadan sonra başlar (tarayıcı kuralı).
 

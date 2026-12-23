@@ -88,7 +88,7 @@ export function canPlace(
     const last = roomAt(fp.x + fp.w - 1, fp.z + fp.d - 1);
     if (!first || !last || first.id !== last.id) return { ok: false, reason: 'wall' };
     if (locked.includes(first.id)) return { ok: false, reason: 'locked', allowed: first.name };
-    if (kind && !first.kinds.includes(kind)) return { ok: false, reason: 'room', allowed: roomsFor(kind).map((r) => r.name).join(' ya da ') };
+    if (kind && !first.kinds.includes(kind)) return { ok: false, reason: 'room', allowed: listNames(roomsFor(kind).map((r) => r.name)) };
   }
   for (const other of objects) {
     if (other.id === ignoreId) continue;
@@ -101,6 +101,12 @@ export function canPlace(
 export function objectAt(objects: readonly PlacedObject[], x: number, z: number): PlacedObject | undefined {
   const probe: Footprint = { x, z, w: 1, d: 1 };
   return objects.find((o) => overlaps(probe, objectFootprint(o)));
+}
+
+/** Adları okunur biçimde sıralar: "A", "A ya da B", "A, B ya da C". */
+export function listNames(names: readonly string[]): string {
+  if (names.length <= 2) return names.join(' ya da ');
+  return `${names.slice(0, -1).join(', ')} ya da ${names[names.length - 1]}`;
 }
 
 /**

@@ -6,7 +6,7 @@ import {
 } from '../src/three/layout';
 import type { PlacedObject } from '../src/sim/types';
 
-const W = CONFIG.grid.w;
+const W = CONFIG.floorW;
 const D = CONFIG.grid.d;
 
 function obj(id: number, type: PlacedObject['type'], x: number, z: number, rot: PlacedObject['rot'] = 0): PlacedObject {

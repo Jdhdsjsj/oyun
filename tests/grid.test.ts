@@ -96,23 +96,23 @@ test('odalar: her nesne türü yalnızca kendi odasına konur, duvarın üstüne
   assert.equal(roomAt(13, 9)?.id, 'operasyon');
   assert.equal(roomAt(18, 0)?.id, 'sunucu2');
   assert.equal(roomAt(27, 13)?.id, 'sunucu2');
-  assert.equal(roomAt(28, 0), null);
+  assert.equal(roomAt(CONFIG.grid.w, 0), null);
   // Her kare tam olarak bir odaya aittir.
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) assert.equal(ROOMS.filter((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1).length, 1, `${x},${z}`);
   for (const type of ['rack_s', 'rack_l', 'sw_s', 'sw_l'] as const) {
     assert.equal(canPlace([], type, 3, 3, 0).ok, true, `${type} sunucu odasına konur`);
     const wrong = canPlace([], type, 11, 3, 0);
-    assert.deepEqual(wrong, { ok: false, reason: 'room', allowed: 'Sunucu odası ya da İkinci sunucu salonu' }, `${type} enerji odasına konamaz`);
+    assert.deepEqual(wrong, { ok: false, reason: 'room', allowed: 'Sunucu odası, İkinci sunucu salonu, 1. kat A salonu ya da 1. kat B salonu' }, `${type} enerji odasına konamaz`);
     assert.equal(canPlace([], type, 20, 3, 0).ok, true, `${type} ikinci salona konur`);
   }
   for (const type of ['pdu_s', 'pdu_l', 'ups', 'gen'] as const) {
     assert.equal(canPlace([], type, 11, 3, 0).ok, true, `${type} enerji odasına konur`);
-    assert.deepEqual(canPlace([], type, 3, 3, 0), { ok: false, reason: 'room', allowed: 'Enerji odası' });
+    assert.deepEqual(canPlace([], type, 3, 3, 0), { ok: false, reason: 'room', allowed: 'Enerji odası ya da 1. kat enerji odası' });
   }
   assert.equal(canPlace([], 'desk', 11, 7, 0).ok, true, 'masa operasyon odasına konur');
-  assert.deepEqual(canPlace([], 'desk', 3, 3, 0), { ok: false, reason: 'room', allowed: 'Operasyon odası' });
-  assert.deepEqual(canPlace([], 'desk', 11, 3, 0), { ok: false, reason: 'room', allowed: 'Operasyon odası' });
-  assert.deepEqual(canPlace([], 'ups', 11, 7, 0), { ok: false, reason: 'room', allowed: 'Enerji odası' });
+  assert.deepEqual(canPlace([], 'desk', 3, 3, 0), { ok: false, reason: 'room', allowed: 'Operasyon odası ya da 1. kat ofis' });
+  assert.deepEqual(canPlace([], 'desk', 11, 3, 0), { ok: false, reason: 'room', allowed: 'Operasyon odası ya da 1. kat ofis' });
+  assert.deepEqual(canPlace([], 'ups', 11, 7, 0), { ok: false, reason: 'room', allowed: 'Enerji odası ya da 1. kat enerji odası' });
   // Jeneratör (2×1) döndürülünce enerji ile operasyon odası arasındaki duvara taşamaz.
   assert.deepEqual(canPlace([], 'gen', 11, 5, 1), { ok: false, reason: 'wall' });
   // Soğutucu her odaya konabilir: enerji ve operasyon odası da ısınır.

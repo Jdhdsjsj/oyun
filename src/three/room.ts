@@ -47,7 +47,7 @@ export function buildRoom(): Room {
   };
 
   // Zemin: parlak yükseltilmiş döşeme. Düşük pürüzlülük tavan ışıklarını yansıtır.
-  const tile = floorTileTexture(CONFIG.grid.w, CONFIG.grid.d);
+  const tile = floorTileTexture(CONFIG.floorW, CONFIG.grid.d);
   if (tile) track(tile);
   const floorMat = track(new THREE.MeshStandardMaterial({
     color: tile ? 0xffffff : 0x18202e, map: tile ?? null, roughness: 0.46, metalness: 0.28,
@@ -70,7 +70,7 @@ export function buildRoom(): Room {
   addBox(group, trimMat, [0.06, 0.05, D + 0.12], [W / 2 + 0.03, 0.005, 0], false);
 
   // Dolu duvarlar (arka ve sol). Yalnızca içeriden görünür; kamera arkaya geçince görüşü kapatmaz.
-  const wallTexBack = wallPanelTexture(CONFIG.grid.w / 2);
+  const wallTexBack = wallPanelTexture(CONFIG.floorW / 2);
   const wallTexLeft = wallPanelTexture(CONFIG.grid.d / 2);
   if (wallTexBack) track(wallTexBack);
   if (wallTexLeft) track(wallTexLeft);

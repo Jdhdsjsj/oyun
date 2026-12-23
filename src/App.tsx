@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { CONFIG, DIFFICULTIES, DIFFICULTY_IDS, OBJECTS, roomsFor, type Difficulty, type ObjectTypeId } from './sim/config';
+import { CONFIG, DIFFICULTIES, DIFFICULTY_IDS, FLOOR_NAMES, floorOf, OBJECTS, roomFloor, ROOMS, roomsFor, type Difficulty, type ObjectTypeId } from './sim/config';
 import {
   acceptMission, acceptOffer, assignTechnician, callTechnician, fireStaff, giveStaffBonus, hireStaff, markInboxRead, respondComplaint, setRackUplink, setStaffPay, setStaffShift, startResearch, unlockRoom, declineMission, deleteTemplate, diagnose, fillRack, installBuild, installTemplate,
   keepMemento, moveObject, objectResaleValue, placeObject, refreshOffers, removeMemento, removeObject, removeServer, repairServer, replacePart,
@@ -90,6 +90,8 @@ export function App(): ReactElement {
   const [prefs] = useState(readPrefs);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  /** Sahnede gösterilen kat. */
+  const [floor, setFloor] = useState(0);
   const [hoverId, setHoverId] = useState<number | null>(null);
   const [grid, setGrid] = useState(prefs.grid);
   const [heat, setHeat] = useState(prefs.heat);
@@ -217,6 +219,24 @@ export function App(): ReactElement {
     });
   }, [sound, audioStarts, snap.runningServers, snap.power.factor, snap.power.generatorRunning, speed, state.objects]);
   useEffect(() => () => ambience.current?.stop(), []);
+  // Katlar: sahne tek katı gösterir. Başka kattaki bir nesne seçilince (arıza listesi, uyarı) o kata geçilir.
+  useEffect(() => { sceneRef.current?.setFloor(floor); }, [floor]);
+  useEffect(() => {
+    if (selectedId === null) return;
+    const target = store.state.objects.find((o) => o.id === selectedId);
+    if (target) setFloor(floorOf(target.x));
+  }, [selectedId, store]);
+  const changeFloor = useCallback((next: number) => {
+    setFloor((current: number) => {
+      const to = Math.max(0, Math.min(CONFIG.floors - 1, next));
+      if (to !== current) setSelectedId(null);
+      return to;
+    });
+  }, []);
+  const cycleFloor = useCallback(() => {
+    setFloor((current: number) => (current + 1) % CONFIG.floors);
+    setSelectedId(null);
+  }, []);
   // Masaüstü sürümü: yeni sürüm kendiliğinden indirilir, oyun kapanınca kurulur. Kapalıysa yalnızca haber verilir.
   const updateTold = useRef('');
   useEffect(() => {
@@ -394,6 +414,7 @@ export function App(): ReactElement {
     store.replace(createNewGame(randomSeed(), { mode: newMode, difficulty: newDifficulty, companyName: newName.trim() || 'Servercore Veri Merkezi' }));
     setPlacement(null);
     setSelectedId(null);
+    setFloor(0);
     setDayCard(null);
     setToasts([]);
     setModal(null);
@@ -435,6 +456,7 @@ export function App(): ReactElement {
     store.replace(read.state);
     setPlacement(null);
     setSelectedId(null);
+    setFloor(0);
     setDayCard(null);
     setToasts([]);
     setModal(null);
@@ -489,6 +511,7 @@ export function App(): ReactElement {
         case 'a': actions.open('research'); break;
         case 'p': actions.open('inbox'); break;
         case 'b': actions.open('progress'); break;
+        case 'k': cycleFloor(); break;
         case 'Delete':
         case 'Backspace':
           if (selectedRef.current !== null) actions.requestRemove(selectedRef.current); else return;
@@ -550,6 +573,22 @@ export function App(): ReactElement {
         )}
 
         <HazardBanner state={state} snap={snap} />
+
+        <div className="overlay overlay-lc floors" role="radiogroup" aria-label="Kat">
+          {FLOOR_NAMES.map((name, i) => i).reverse().map((i) => {
+            const closed = ROOMS.filter((r) => roomFloor(r) === i).every((r) => r.price !== undefined && !state.unlocked.includes(r.id));
+            return (
+              <button
+                key={i} type="button" role="radio" aria-checked={floor === i} className={`floor-btn${floor === i ? ' is-on' : ''}`} data-floor={i}
+                title={closed ? `${FLOOR_NAMES[i]}: odaları henüz satın alınmadı (Tesis penceresi). Kısayol: K` : `${FLOOR_NAMES[i]}. Kısayol: K`}
+                onClick={() => changeFloor(i)}
+              >
+                <strong>{i === 0 ? 'Z' : i}</strong>
+                <span>{FLOOR_NAMES[i]}{closed ? ' · kapalı' : ''}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {hovered && !placement && (
           <div className="overlay overlay-bl hover-chip" aria-hidden="true">

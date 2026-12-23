@@ -879,3 +879,16 @@ ul.plain:has(> .line), .incident-list { padding-left: 0; list-style: none; }
 /* ------------------------------------------------------------------ internet sağlayıcıları */
 .provider { display: grid; gap: 6px; margin-bottom: 12px; }
 .provider-name { font-size: 13px; font-weight: 600; color: var(--text); display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+
+/* ------------------------------------------------------------------ kat seçici */
+.overlay-lc { left: 12px; top: 50%; transform: translateY(-50%); }
+.floors { display: grid; gap: 6px; }
+.floor-btn {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; min-height: 36px; font: inherit; font-size: 12.5px; cursor: pointer;
+  color: var(--muted); background: color-mix(in srgb, var(--bg-2) 88%, transparent); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+}
+.floor-btn strong { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: var(--bg-3); color: var(--text); font-size: 13px; }
+.floor-btn:hover { border-color: var(--turq); color: var(--text); }
+.floor-btn:focus-visible { outline: 2px solid var(--turq); outline-offset: 2px; }
+.floor-btn.is-on { border-color: var(--turq); color: var(--text); background: color-mix(in srgb, var(--turq) 14%, var(--bg-2)); }
+.floor-btn.is-on strong { background: var(--turq); color: var(--bg-0); }

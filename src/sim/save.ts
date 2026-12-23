@@ -142,7 +142,8 @@ function migrateV3(raw: unknown): unknown {
   return { ...raw, objects };
 }
 
-const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state, 3: migrateV3 };
+// v4 → v5: bina iki katlı oldu. Nesnelerin yeri değişmez; sıcaklık haritası okunurken `remapTemps` zemin kata yerleştirir.
+const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state, 3: migrateV3, 4: (state) => state };
 
 // ---------------------------------------------------------------- doğrulama
 

@@ -89,7 +89,7 @@ export class SceneExtras {
     };
 
     // Avlu: binanın sağında (enerji odasının dış duvarının önünde) beton zemin.
-    const edge = CONFIG.grid.w / 2;
+    const edge = CONFIG.floorW / 2;
     const backZ = -CONFIG.grid.d / 2;
     this.pad = part(this.group, this.box, concrete, [4.4, 0.08, 7.2], [edge + 2.6, -0.04, backZ + 3.6]);
 
@@ -189,12 +189,18 @@ export class SceneExtras {
     f.body.position.y = sitting ? 0.5 : 0.78;
   }
 
-  /** Durumu sahneye yansıtır. `matrixOf`, bir nesnenin sahnedeki yerini ve yönünü verir. */
-  sync(state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number): void {
+  /**
+   * Durumu sahneye yansıtır. `matrixOf`, bir nesnenin sahnedeki yerini ve yönünü verir.
+   * `isShown`: nesne gösterilen katta mı (başka kattaki masada oturan çalışan çizilmez); `ground`: zemin kat mı (avlu yalnızca orada görünür).
+   */
+  sync(
+    state: GameState, snap: Snapshot, matrixOf: (obj: PlacedObject) => THREE.Matrix4, angleOf: (obj: PlacedObject) => number,
+    isShown: (obj: PlacedObject) => boolean = () => true, ground = true,
+  ): void {
     const seen = new Set<string>();
     for (const spot of staffSpots(state)) {
       const obj = state.objects.find((o) => o.id === spot.objectId);
-      if (!obj) continue;
+      if (!obj || !isShown(obj)) continue;
       seen.add(spot.key);
       let f = this.figures.get(spot.key);
       const fresh = !f;
@@ -221,12 +227,12 @@ export class SceneExtras {
     // Avlu
     const solar = hasResearch(state, 'gunes');
     const hasGenerator = state.objects.some((o) => objectDef(o.type)?.kind === 'generator');
-    this.solar.visible = solar;
-    this.yard.visible = hasGenerator;
-    this.pad.visible = solar || hasGenerator;
+    this.solar.visible = solar && ground;
+    this.yard.visible = hasGenerator && ground;
+    this.pad.visible = (solar || hasGenerator) && ground;
     this.sun = sunFactor(state.minute);
     this.panelGlass.emissiveIntensity = 0.1 + 0.5 * this.sun;
-    this.running = hasGenerator && snap.power.generatorRunning;
+    this.running = hasGenerator && ground && snap.power.generatorRunning;
     this.lamp.color.setHex(this.running ? 0x4ade80 : snap.power.outage && hasGenerator ? 0xffb547 : 0x3a4658);
   }
 
@@ -259,7 +265,7 @@ export class SceneExtras {
       if (!cloud.visible) return;
       const k = (time * 0.45 + i / this.smoke.length) % 1;
       cloud.position.y = 3.45 + k * 1.5;
-      cloud.position.x = CONFIG.grid.w / 2 + 0.9 + k * 0.45;
+      cloud.position.x = CONFIG.floorW / 2 + 0.9 + k * 0.45;
       cloud.scale.setScalar(0.22 + k * 0.5);
       (cloud.material as THREE.MeshBasicMaterial).opacity = 0.34;
     });

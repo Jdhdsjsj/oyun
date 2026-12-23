@@ -3,7 +3,7 @@
  * Buradaki her şey saf fonksiyondur: aynı durum → aynı sonuç. Çizim ve arayüz bu dosyayı bilmez.
  */
 import { findIsp } from './catalog';
-import { CONFIG, DIFFICULTIES, HAZARDS, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type Difficulty, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
+import { cellName, CONFIG, DIFFICULTIES, HAZARDS, objectDef, TICK_DAYS, TICK_HOURS, STAFF, type Difficulty, type StaffRole, ROOM_MAP, STAFF_EFFECTS, ROOMS } from './config';
 import {
   contractService, demandOf, effectiveCapacity, installedCapacity, isRack, isRunning, nominalCapacity, serviceInfo,
   usedSlots, utilization, RESOURCE_LABEL, type ResourceKey, type ResourceRatios, addResources, previewService } from './capacity';
@@ -108,18 +108,24 @@ export function lockedRooms(state: Pick<GameState, 'unlocked'>): string[] {
 }
 
 /**
- * Eski ızgaralardan gelen sıcaklık haritasını yeni ızgaraya taşır: 14×10 (ilk sürümler) ve 24×10 (v2–v3).
- * İkinci salonun kareleri salonla birlikte sağa kayar; yeni kareler ve tanınmayan boyuttaki haritalar ortam sıcaklığıyla başlar.
+ * Eski ızgaralardan gelen sıcaklık haritasını yeni ızgaraya taşır: 14×10 (ilk sürümler), 24×10 (v2–v3) ve tek katlı 28×14 (v4).
+ * Eski dar düzenlerde ikinci salonun kareleri salonla birlikte sağa kayar; yeni kareler (üst kat dahil) ve tanınmayan boyuttaki
+ * haritalar ortam sıcaklığıyla başlar.
  */
 export function remapTemps(old: unknown): number[] {
   const { w, d } = CONFIG.grid;
   const out = new Array<number>(w * d).fill(CONFIG.thermal.ambient);
   if (!Array.isArray(old)) return out;
   const L = CONFIG.oldLayout;
-  const ow = old.length === CONFIG.legacyGridW * L.d ? CONFIG.legacyGridW : old.length === L.w * L.d ? L.w : 0;
-  if (ow === 0) return out;
-  for (let z = 0; z < L.d; z++) {
-    for (let x = 0; x < ow; x++) out[z * w + (x < L.hallX ? x : x + L.hallShift)] = safe(old[z * ow + x], CONFIG.thermal.ambient);
+  const layouts = [
+    { w: CONFIG.legacyGridW, d: L.d, shift: true },
+    { w: L.w, d: L.d, shift: true },
+    { w: CONFIG.floorW, d: CONFIG.grid.d, shift: false },
+  ];
+  const from = layouts.find((l) => old.length === l.w * l.d);
+  if (!from) return out;
+  for (let z = 0; z < from.d; z++) {
+    for (let x = 0; x < from.w; x++) out[z * w + (from.shift && x >= L.hallX ? x + L.hallShift : x)] = safe(old[z * from.w + x], CONFIG.thermal.ambient);
   }
   return out;
 }
@@ -200,12 +206,10 @@ export function dailyMaintenance(objects: readonly PlacedObject[], factor = 1): 
   return total * safe(factor, 1);
 }
 
-const COLS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-
 /** "Tam Boy Raf C4" gibi, ızgara konumunu içeren okunur ad. */
 export function objectLabel(obj: PlacedObject): string {
   const name = objectDef(obj.type)?.name ?? 'Nesne';
-  return `${name} ${COLS[obj.x] ?? '?'}${obj.z + 1}`;
+  return `${name} ${cellName(obj.x, obj.z)}`;
 }
 
 export function scheduleOutage(seedRng: ReturnType<typeof createRng>, fromMinute: number, first: boolean): { at: number; minutes: number } {

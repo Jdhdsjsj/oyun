@@ -338,7 +338,7 @@ test('aşırı ısınan güç ünitesi daha az güç dağıtır; enerji odasına
 
 test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi ısısı ayrıdır', () => {
   const { state } = facility(2);
-  assert.deepEqual(lockedRooms(state), ['sunucu2']);
+  assert.ok(lockedRooms(state).includes('sunucu2'));
   const early = placeObject(state, 'rack_s', 20, 3, 0);
   assert.equal(early.ok, false);
   if (!early.ok) assert.match(early.reason, /İkinci sunucu salonu henüz açılmadı.*Tesis yönetimi/);
@@ -347,7 +347,7 @@ test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi 
   const opened = must(unlockRoom(state, 'sunucu2'));
   assert.equal(state.money - opened.money, 18000);
   assert.equal(opened.ledger.purchases - state.ledger.purchases, 18000);
-  assert.deepEqual(lockedRooms(opened), []);
+  assert.ok(!lockedRooms(opened).includes('sunucu2'));
   assert.equal(unlockRoom(opened, 'sunucu2').ok, false, 'ikinci kez satın alınmaz');
   let s = must(placeObject(opened, 'rack_l', 20, 3, 0));
   const rackB = s.objects.at(-1)!.id;

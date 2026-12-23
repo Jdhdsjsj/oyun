@@ -229,5 +229,5 @@ test('gelen kutusu sınırlıdır ve kayıtta korunur; mesaj bilgisi olmayan esk
   assert.deepEqual(migrated.state.inbox, []);
   assert.deepEqual(migrated.state.clients, {});
   assert.equal(migrated.state.contracts[0]!.started, true, 'eski kayıttaki sözleşme başlamış sayılır; geriye dönük ceza kesilmez');
-  assert.equal(CONFIG.saveVersion, 4);
+  assert.equal(CONFIG.saveVersion, 5);
 });
