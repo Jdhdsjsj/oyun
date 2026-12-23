@@ -709,9 +709,15 @@ export class SceneView {
   }
 
   setQuality(quality: Quality): void {
+    const detailChanged = (this.quality === 'low') !== (quality === 'low');
     this.quality = quality;
     this.slowFrames = 0;
     this.applyQuality();
+    // Düşük kalitede modeller yalın çizilir: kalite değişince nesneler yeniden kurulur.
+    if (detailChanged && this.fullState && this.snap) {
+      this.signature = '';
+      this.setState(this.fullState, this.snap);
+    }
   }
 
   resetCamera(): void {
@@ -795,7 +801,7 @@ export class SceneView {
     for (const obj of state.objects) {
       const def = OBJECTS[obj.type];
       const objM = objectMatrix(obj);
-      for (const part of objectParts(obj.type)) {
+      for (const part of objectParts(obj.type, this.quality !== 'low')) {
         const dim = part.mat === 'glow' && !obj.enabled;
         const color = dim ? COLORS.off : part.mat === 'glow' && def.kind === 'rack' ? this.accent : part.color;
         this.batch.add(part.geo, part.mat, objM.clone().multiply(compose(part.pos, part.size, part.rot)), color !== undefined ? new THREE.Color(color) : undefined);

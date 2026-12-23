@@ -279,26 +279,262 @@ function firewallParts(): PartSpec[] {
   ];
 }
 
-const CACHE = new Map<ObjectTypeId, PartSpec[]>();
+// ---------------------------------------------------------------------------------------------
+// Ayrıntı parçaları: yalın modelin üstüne eklenir (düşük grafik kalitesinde çizilmez).
+// ---------------------------------------------------------------------------------------------
 
-/** Nesne türünün sabit (sunucular hariç) parçaları. */
-export function objectParts(type: ObjectTypeId): readonly PartSpec[] {
-  let parts = CACHE.get(type);
+const DARK = 0x1f2838;
+const WARM_PIPE = 0xd66a5c;
+
+function rackDetail(type: ObjectTypeId): PartSpec[] {
+  const { w, d, h } = dims(type);
+  const front = d / 2 - 0.012;
+  const parts: PartSpec[] = [
+    // Kapı çerçevesinin alt ve üst kuşağı, kapı kolu, etiket plakası
+    { geo: 'box', mat: 'frame', size: [w - 0.07, 0.03, 0.02], pos: [0, 0.075, front] },
+    { geo: 'box', mat: 'frame', size: [w - 0.07, 0.03, 0.02], pos: [0, h - 0.085, front] },
+    { geo: 'box', mat: 'bezel', size: [0.022, 0.18, 0.03], pos: [w / 2 - 0.075, h * 0.55, front], color: COLORS.silver },
+    { geo: 'box', mat: 'bezel', size: [0.14, 0.05, 0.012], pos: [-w / 2 + 0.13, h - 0.14, front + 0.004], color: 0xdfe6f0 },
+    // Arkadaki dikey priz şeridi
+    { geo: 'box', mat: 'bezel', size: [0.035, h - 0.34, 0.035], pos: [w / 2 - 0.07, h / 2, -d / 2 + 0.06], color: DARK },
+    // Üstte kablo girişi ve tavana çıkan iki kablo demeti
+    { geo: 'box', mat: 'frameDark', size: [0.34, 0.05, 0.18], pos: [0, h + 0.025, -d / 2 + 0.15] },
+    { geo: 'cyl', mat: 'cable', size: [0.055, 0.56, 0.055], pos: [-0.07, h + 0.33, -d / 2 + 0.15], color: COLORS.blue },
+    { geo: 'cyl', mat: 'cable', size: [0.055, 0.56, 0.055], pos: [0.07, h + 0.33, -d / 2 + 0.15], color: 0xf2c94c },
+  ];
+  // Yan panellerde havalandırma olukları
+  for (const side of [-1, 1]) {
+    for (const k of [0.3, 0.5, 0.7]) {
+      parts.push({ geo: 'box', mat: 'frameDark', size: [0.008, 0.022, d * 0.62], pos: [side * (w / 2 + 0.003), h * k, 0] });
+    }
+  }
+  return parts;
+}
+
+function smallCoolerDetail(): PartSpec[] {
+  const { w, d, h } = dims('cool_s');
+  const parts: PartSpec[] = [
+    // Üst üfleme ızgarası, kumanda ekranı, tavana çıkan soğuk ve sıcak su borusu
+    { geo: 'box', mat: 'grille', size: [w - 0.22, 0.016, d - 0.22], pos: [0, h + 0.008, 0] },
+    { geo: 'box', mat: 'bezel', size: [0.2, 0.08, 0.012], pos: [-0.16, 1.33, d / 2 - 0.012], color: DARK },
+    { geo: 'box', mat: 'glow', size: [0.14, 0.014, 0.012], pos: [-0.16, 1.33, d / 2 - 0.006], color: COLORS.turquoise },
+    { geo: 'cyl', mat: 'cable', size: [0.06, 0.6, 0.06], pos: [-0.13, h + 0.3, -d / 2 + 0.1], color: COLORS.blue },
+    { geo: 'cyl', mat: 'cable', size: [0.06, 0.6, 0.06], pos: [0.13, h + 0.3, -d / 2 + 0.1], color: WARM_PIPE },
+    { geo: 'box', mat: 'frameDark', size: [w - 0.1, 0.07, 0.012], pos: [0, 0.11, d / 2 - 0.012] },
+  ];
+  // Yan panjurlar
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) parts.push({ geo: 'box', mat: 'frameDark', size: [0.01, 0.03, d - 0.3], pos: [side * (w / 2 - 0.014), 0.5 + i * 0.22, 0] });
+  }
+  return parts;
+}
+
+function largeCoolerDetail(): PartSpec[] {
+  const { w, d, h } = dims('cool_l');
+  const front = d / 2 - 0.008;
+  const parts: PartSpec[] = [
+    { geo: 'box', mat: 'frameDark', size: [w - 0.1, 0.08, 0.012], pos: [0, 0.1, front] },
+    // Kapı kolları
+    { geo: 'box', mat: 'bezel', size: [0.022, 0.22, 0.03], pos: [-0.07, 1.12, front], color: COLORS.silver },
+    { geo: 'box', mat: 'bezel', size: [0.022, 0.22, 0.03], pos: [0.07, 1.12, front], color: COLORS.silver },
+    // Tavana çıkan soğutma suyu boruları ve aralarındaki bağlantı
+    { geo: 'cyl', mat: 'cable', size: [0.08, 0.62, 0.08], pos: [-0.72, h + 0.31, -d / 2 + 0.12], color: COLORS.blue },
+    { geo: 'cyl', mat: 'cable', size: [0.08, 0.62, 0.08], pos: [0.72, h + 0.31, -d / 2 + 0.12], color: WARM_PIPE },
+    { geo: 'box', mat: 'frame', size: [1.5, 0.03, 0.06], pos: [0, h + 0.03, -d / 2 + 0.12] },
+  ];
+  // Ön ızgaranın lamelleri
+  for (let i = 0; i < 5; i++) parts.push({ geo: 'box', mat: 'frameDark', size: [w - 0.34, 0.012, 0.012], pos: [0, 0.22 + i * 0.12, front + 0.004] });
+  return parts;
+}
+
+function pduDetail(type: 'pdu_s' | 'pdu_l'): PartSpec[] {
+  const { w, d, h } = dims(type);
+  const bw = w - 0.12;
+  const bd = d - 0.26;
+  const face = bd / 2 + 0.006;
+  const parts: PartSpec[] = [
+    // Uyarı şeridi ve boruları tavanda birleştiren kablo tavası
+    { geo: 'box', mat: 'bezel', size: [bw - 0.1, 0.025, 0.012], pos: [0, h - 0.07, face], color: COLORS.amber },
+    { geo: 'box', mat: 'frameDark', size: [0.44, 0.04, 0.2], pos: [0, h + 0.5, -0.08] },
+    // Kapak menteşesi ve kilit
+    { geo: 'box', mat: 'frame', size: [0.02, h - 0.3, 0.014], pos: [-bw / 2 + 0.03, h / 2, face] },
+    { geo: 'box', mat: 'bezel', size: [0.04, 0.06, 0.02], pos: [bw / 2 - 0.06, h / 2 + 0.04, face + 0.004], color: COLORS.silver },
+  ];
+  // Sigorta sıraları
+  const rows = type === 'pdu_l' ? [h - 0.66, h - 1.3] : [h - 0.63];
+  for (const y of rows) {
+    for (let i = 0; i < 6; i++) parts.push({ geo: 'box', mat: 'bezel', size: [0.06, 0.085, 0.018], pos: [-0.225 + i * 0.09, y, face], color: i === 0 ? 0x8f2f2a : DARK });
+  }
+  return parts;
+}
+
+function switchDetail(type: 'sw_s' | 'sw_l'): PartSpec[] {
+  const { w, d, h } = dims(type);
+  const bw = w - 0.2;
+  const bd = d - 0.24;
+  const front = bd / 2 - 0.012;
+  const parts: PartSpec[] = [
+    { geo: 'box', mat: 'frame', size: [bw - 0.06, 0.025, 0.018], pos: [0, 0.07, front] },
+    { geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.028], pos: [bw / 2 - 0.06, h * 0.5, front], color: COLORS.silver },
+    // Kabinin iki yanından inen kablo demetleri
+    { geo: 'box', mat: 'cable', size: [0.03, h - 0.3, 0.03], pos: [-bw / 2 + 0.065, h / 2, bd / 2 - 0.08], color: 0xf2c94c },
+    { geo: 'box', mat: 'cable', size: [0.03, h - 0.3, 0.03], pos: [bw / 2 - 0.065, h / 2, bd / 2 - 0.08], color: COLORS.turquoise },
+    // Üst havalandırma ve ikinci omurga kablosu
+    { geo: 'box', mat: 'grille', size: [bw - 0.2, 0.014, bd - 0.2], pos: [0, h + 0.007, 0] },
+    { geo: 'cyl', mat: 'cable', size: [0.05, 0.6, 0.05], pos: [0.1, h + 0.3, -bd / 2 + 0.1], color: 0xf2c94c },
+  ];
+  return parts;
+}
+
+function upsDetail(): PartSpec[] {
+  const { w, d, h } = dims('ups');
+  const bw = w - 0.16;
+  const bd = d - 0.2;
+  const face = bd / 2 + 0.006;
+  const parts: PartSpec[] = [
+    { geo: 'box', mat: 'grille', size: [bw - 0.12, 0.08, 0.016], pos: [0, 0.12, face] },
+    { geo: 'box', mat: 'bezel', size: [0.1, 0.1, 0.012], pos: [bw / 2 - 0.13, h - 0.42, face], color: COLORS.amber },
+    { geo: 'cyl', mat: 'frame', size: [0.07, 0.5, 0.07], pos: [bw / 2 - 0.1, h + 0.25, -bd / 2 + 0.1] },
+  ];
+  // Akü modüllerinin tutamakları
+  for (const y of [0.72, 0.5, 0.28]) parts.push({ geo: 'box', mat: 'bezel', size: [0.14, 0.022, 0.022], pos: [0, y, face + 0.012], color: COLORS.silver });
+  return parts;
+}
+
+function generatorDetail(): PartSpec[] {
+  const { w, d, h } = dims('gen');
+  const bd = d - 0.16;
+  const face = bd / 2 - 0.012;
+  const parts: PartSpec[] = [
+    // Kızak rayları, yakıt kapağı, kaldırma halkaları
+    { geo: 'box', mat: 'frame', size: [w - 0.04, 0.04, 0.06], pos: [0, 0.02, bd / 2 - 0.03] },
+    { geo: 'box', mat: 'frame', size: [w - 0.04, 0.04, 0.06], pos: [0, 0.02, -bd / 2 + 0.03] },
+    { geo: 'cyl', mat: 'frameDark', size: [0.12, 0.06, 0.12], pos: [0.45, h - 0.1, 0.1] },
+    { geo: 'box', mat: 'frame', size: [0.05, 0.07, 0.05], pos: [-0.75, h - 0.1, 0.2] },
+    { geo: 'box', mat: 'frame', size: [0.05, 0.07, 0.05], pos: [0.75, h - 0.1, 0.2] },
+    // Kumanda panosu: acil durdurma düğmesi ve gösterge
+    { geo: 'cyl', mat: 'bezel', size: [0.07, 0.03, 0.07], pos: [0.66, 0.5, face + 0.014], rot: [Math.PI / 2, 0, 0], color: 0xc8362e },
+    { geo: 'box', mat: 'glow', size: [0.2, 0.08, 0.012], pos: [0.4, 0.52, face + 0.006], color: 0x1d5f8f },
+    { geo: 'box', mat: 'bezel', size: [0.5, 0.025, 0.012], pos: [0.5, 1.22, face], color: COLORS.amber },
+  ];
+  // Radyatör lamelleri
+  for (let i = 0; i < 6; i++) parts.push({ geo: 'box', mat: 'frameDark', size: [0.58, 0.012, 0.012], pos: [-0.5, 0.42 + i * 0.12, face + 0.004] });
+  return parts;
+}
+
+function deskDetail(): PartSpec[] {
+  return [
+    // Klavye, fare, kupa
+    { geo: 'box', mat: 'frameDark', size: [0.3, 0.014, 0.1], pos: [-0.04, 0.767, 0.0] },
+    { geo: 'box', mat: 'frameDark', size: [0.04, 0.014, 0.06], pos: [0.2, 0.767, 0.02] },
+    { geo: 'cyl', mat: 'bezel', size: [0.055, 0.07, 0.055], pos: [-0.32, 0.795, -0.04], color: COLORS.amber },
+    // İkinci ekran (yana dönük) ve ekran ayağının tabanı
+    { geo: 'box', mat: 'frameDark', size: [0.2, 0.012, 0.12], pos: [0, 0.766, -0.22] },
+    { geo: 'box', mat: 'interior', size: [0.3, 0.2, 0.025], pos: [0.3, 0.96, -0.26], rot: [0, -0.5, 0] },
+    // Çekmece birimi ve kulpları
+    { geo: 'box', mat: 'frame', size: [0.26, 0.56, 0.4], pos: [0.23, 0.3, -0.1] },
+    { geo: 'box', mat: 'bezel', size: [0.12, 0.016, 0.012], pos: [0.23, 0.46, 0.106], color: DARK },
+    { geo: 'box', mat: 'bezel', size: [0.12, 0.016, 0.012], pos: [0.23, 0.26, 0.106], color: DARK },
+    // Sandalyenin beş ayaklı tabanı ve kolçakları
+    { geo: 'cyl', mat: 'frameDark', size: [0.36, 0.03, 0.36], pos: [0, 0.015, 0.26] },
+    { geo: 'box', mat: 'bezel', size: [0.04, 0.03, 0.26], pos: [-0.21, 0.6, 0.3], color: DARK },
+    { geo: 'box', mat: 'bezel', size: [0.04, 0.03, 0.26], pos: [0.21, 0.6, 0.3], color: DARK },
+  ];
+}
+
+function suppressionDetail(): PartSpec[] {
+  return [
+    // Basınç göstergeleri, duvar kelepçesi, uyarı levhası
+    { geo: 'cyl', mat: 'bezel', size: [0.07, 0.02, 0.07], pos: [-0.2, 1.2, 0.1], rot: [Math.PI / 2, 0, 0], color: 0xf4f6fa },
+    { geo: 'cyl', mat: 'bezel', size: [0.07, 0.02, 0.07], pos: [0.2, 1.2, 0.1], rot: [Math.PI / 2, 0, 0], color: 0xf4f6fa },
+    { geo: 'box', mat: 'frame', size: [0.72, 0.04, 0.04], pos: [0, 0.9, -0.19] },
+    { geo: 'box', mat: 'bezel', size: [0.2, 0.14, 0.012], pos: [0, 0.86, 0.246], color: 0xf4f6fa },
+    { geo: 'box', mat: 'bezel', size: [0.2, 0.03, 0.014], pos: [0, 0.9, 0.248], color: 0xc8362e },
+  ];
+}
+
+function cameraDetail(): PartSpec[] {
+  return [
+    // Direk boyunca kablo ve taban cıvataları
+    { geo: 'box', mat: 'cable', size: [0.018, 1.9, 0.018], pos: [0.045, 1.0, -0.02], color: DARK },
+    { geo: 'cyl', mat: 'frame', size: [0.04, 0.03, 0.04], pos: [0.1, 0.065, 0.06] },
+    { geo: 'cyl', mat: 'frame', size: [0.04, 0.03, 0.04], pos: [-0.1, 0.065, -0.06] },
+  ];
+}
+
+function pumpDetail(): PartSpec[] {
+  return [
+    // Şamandıra kablosu, motor kapağı ve hortum kelepçesi
+    { geo: 'box', mat: 'cable', size: [0.3, 0.02, 0.02], pos: [-0.14, 0.07, 0.2], color: 0xf2c94c },
+    { geo: 'cyl', mat: 'frameDark', size: [0.2, 0.04, 0.2], pos: [-0.06, 0.69, 0] },
+    { geo: 'box', mat: 'frame', size: [0.16, 0.05, 0.16], pos: [0.34, 0.6, 0] },
+  ];
+}
+
+function firewallDetail(): PartSpec[] {
+  const { w, d, h } = dims('firewall');
+  const bw = w - 0.2;
+  const bd = d - 0.24;
+  const face = bd / 2 + 0.006;
+  return [
+    { geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [-bw / 2 + 0.05, h - 0.33, face + 0.008], color: COLORS.silver },
+    { geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [bw / 2 - 0.05, h - 0.33, face + 0.008], color: COLORS.silver },
+    { geo: 'cyl', mat: 'cable', size: [0.05, 0.5, 0.05], pos: [0, h + 0.25, -bd / 2 + 0.1], color: 0xc8362e },
+  ];
+}
+
+function cableDetail(): PartSpec[] {
+  return [
+    // Kanal kapağının tutturma klipsleri
+    { geo: 'box', mat: 'frameDark', size: [0.04, 0.02, 0.46], pos: [-0.24, 0.105, 0] },
+    { geo: 'box', mat: 'frameDark', size: [0.04, 0.02, 0.46], pos: [0.24, 0.105, 0] },
+  ];
+}
+
+function detailParts(type: ObjectTypeId): PartSpec[] {
+  if (type === 'rack_s' || type === 'rack_l') return rackDetail(type);
+  if (type === 'cool_s') return smallCoolerDetail();
+  if (type === 'cool_l') return largeCoolerDetail();
+  if (type === 'pdu_s' || type === 'pdu_l') return pduDetail(type);
+  if (type === 'sw_s' || type === 'sw_l') return switchDetail(type);
+  if (type === 'ups') return upsDetail();
+  if (type === 'gen') return generatorDetail();
+  if (type === 'desk') return deskDetail();
+  if (type === 'fire_sup') return suppressionDetail();
+  if (type === 'camera') return cameraDetail();
+  if (type === 'pump') return pumpDetail();
+  if (type === 'firewall') return firewallDetail();
+  return cableDetail();
+}
+
+const CACHE = new Map<string, PartSpec[]>();
+
+function baseParts(type: ObjectTypeId): PartSpec[] {
+  if (type === 'rack_s' || type === 'rack_l') return rackParts(type);
+  if (type === 'cool_s') return smallCoolerParts();
+  if (type === 'cool_l') return largeCoolerParts();
+  if (type === 'pdu_s' || type === 'pdu_l') return pduParts(type);
+  if (type === 'sw_s' || type === 'sw_l') return switchParts(type);
+  if (type === 'ups') return upsParts();
+  if (type === 'gen') return generatorParts();
+  if (type === 'desk') return deskParts();
+  if (type === 'fire_sup') return suppressionParts();
+  if (type === 'camera') return cameraParts();
+  if (type === 'pump') return pumpParts();
+  if (type === 'firewall') return firewallParts();
+  return cableParts();
+}
+
+/**
+ * Nesne türünün sabit (sunucular hariç) parçaları. `detail` kapalıyken yalnızca yalın model döner (düşük grafik kalitesi);
+ * açıkken aynı parçaların üstüne ayrıntılar eklenir.
+ */
+export function objectParts(type: ObjectTypeId, detail = true): readonly PartSpec[] {
+  const key = `${type}|${detail ? 1 : 0}`;
+  let parts = CACHE.get(key);
   if (!parts) {
-    if (type === 'rack_s' || type === 'rack_l') parts = rackParts(type);
-    else if (type === 'cool_s') parts = smallCoolerParts();
-    else if (type === 'cool_l') parts = largeCoolerParts();
-    else if (type === 'pdu_s' || type === 'pdu_l') parts = pduParts(type);
-    else if (type === 'sw_s' || type === 'sw_l') parts = switchParts(type);
-    else if (type === 'ups') parts = upsParts();
-    else if (type === 'gen') parts = generatorParts();
-    else if (type === 'desk') parts = deskParts();
-    else if (type === 'fire_sup') parts = suppressionParts();
-    else if (type === 'camera') parts = cameraParts();
-    else if (type === 'pump') parts = pumpParts();
-    else if (type === 'firewall') parts = firewallParts();
-    else parts = cableParts();
-    CACHE.set(type, parts);
+    parts = detail ? [...baseParts(type), ...detailParts(type)] : baseParts(type);
+    CACHE.set(key, parts);
   }
   return parts;
 }
