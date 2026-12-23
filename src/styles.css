@@ -929,3 +929,8 @@ ul.plain:has(> .line), .incident-list { padding-left: 0; list-style: none; }
   .guide-item { grid-template-columns: 22px minmax(0, 1fr); }
   .guide-item .btn { grid-column: 2; justify-self: start; }
 }
+
+/* Ses ve müzik düzeyi */
+.volume { display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; gap: 10px; align-items: center; margin: 4px 0 10px 26px; font-size: 13px; color: var(--muted); }
+.volume input[type="range"] { width: 100%; accent-color: var(--turq); }
+.volume-num { font-variant-numeric: tabular-nums; text-align: right; color: var(--text); }

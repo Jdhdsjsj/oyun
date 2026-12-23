@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cuesForEvents, cuesForInbox, sirenFor, SOUND_CUES } from '../src/audio/cues';
+import { cueForAction, cuesForEvents, cuesForInbox, sirenFor, SOUND_CUES } from '../src/audio/cues';
 import type { ActiveHazard, GameEvent, InboxMessage } from '../src/sim/types';
 
 const msg = (id: number, kind: InboxMessage['kind']): InboxMessage =>
@@ -46,4 +46,32 @@ test('siren: yalnızca süren ve bastırılmamış yangında çalar', () => {
   assert.equal(sirenFor(hazard('su')), false);
   assert.equal(sirenFor(hazard('ddos')), false);
   assert.equal(sirenFor(null), false);
+});
+
+test('yeni işaretler: sıra değişimi, senaryo sonucu, gün sonu ve uyarı', () => {
+  const ev = (list: GameEvent[]): string[] => cuesForEvents(list);
+  assert.deepEqual(ev([{ kind: 'rank', rank: 3, previous: 4 }]), ['rank_up'], 'sıra yükselince');
+  assert.deepEqual(ev([{ kind: 'rank', rank: 5, previous: 4 }]), ['rank_down']);
+  assert.deepEqual(ev([{ kind: 'scenario', id: 'hizli', title: 'Hızlı büyüme', result: 'kazanildi', day: 30 }]), ['success']);
+  assert.deepEqual(ev([{ kind: 'scenario', id: 'hizli', title: 'Hızlı büyüme', result: 'kaybedildi', day: 46 }]), ['danger']);
+  assert.deepEqual(ev([{ kind: 'notice', severity: 'warn', text: 'Raf ısınıyor.' }]), ['warn']);
+  assert.deepEqual(ev([{ kind: 'notice', severity: 'success', text: 'İyi haber.' }]), [], 'sıradan iyi haber sessizdir');
+  const report = { day: 1 } as Extract<GameEvent, { kind: 'dayEnd' }>['report'];
+  assert.deepEqual(ev([{ kind: 'dayEnd', report }]), ['day']);
+  // Tehlike uyarıyı bastırır: aynı adımda ikisi de geldiyse yalnızca tehlike sesi çalar.
+  assert.deepEqual(ev([{ kind: 'notice', severity: 'warn', text: 'a' }, { kind: 'notice', severity: 'danger', text: 'b' }]), ['danger']);
+  assert.deepEqual(ev([{ kind: 'notice', severity: 'danger', text: 'b' }, { kind: 'notice', severity: 'warn', text: 'a' }]), ['danger']);
+});
+
+test('eylem sesleri: başarılı eylem kendi sesini, başarısız eylem hata sesini çıkarır', () => {
+  for (const cue of ['place', 'remove', 'buy', 'sign', 'research', 'floor', 'click', 'error', 'warn', 'day', 'rank_up', 'rank_down']) {
+    assert.ok((SOUND_CUES as readonly string[]).includes(cue), cue);
+  }
+  assert.equal(new Set(SOUND_CUES).size, SOUND_CUES.length);
+  assert.equal(cueForAction(true, 'place'), 'place');
+  assert.equal(cueForAction(true), 'click', 'özel sesi olmayan eylem tık sesi çıkarır');
+  assert.equal(cueForAction(false, 'place'), 'error');
+  assert.equal(cueForAction(false), 'error');
+  assert.equal(cueForAction(true, null), null, 'sessiz eylem');
+  assert.equal(cueForAction(false, null), 'error', 'sessiz eylem de başarısız olursa haber verir');
 });

@@ -80,6 +80,13 @@ interface Props {
   onNewGame: () => void;
   sound: boolean;
   onSound: (v: boolean) => void;
+  music: boolean;
+  onMusic: (v: boolean) => void;
+  /** Ses ve müzik düzeyleri (0–1). */
+  soundVolume: number;
+  onSoundVolume: (v: number) => void;
+  musicVolume: number;
+  onMusicVolume: (v: number) => void;
   onOpen: (kind: 'company' | 'facility' | 'faults' | 'network') => void;
   /** Sahnenin son ölçülen ortalama kare süresi (ms). */
   getFrameMs: () => number | null;
@@ -178,7 +185,7 @@ function UpdateSection({ onBeforeInstall, auto, onAuto, state }: { onBeforeInsta
   );
 }
 
-export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, autoUpdate, onAutoUpdate, updateState, onSaveTo, onLoad, onDelete, onNewGame, sound, onSound, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
+export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, autoUpdate, onAutoUpdate, updateState, onSaveTo, onLoad, onDelete, onNewGame, sound, onSound, music, onMusic, soundVolume, onSoundVolume, musicVolume, onMusicVolume, onOpen, getFrameMs, onShowTutorial, onQuality, onClose, theme, onTheme }: Props): ReactElement {
   return (
     <Modal title="Menü" onClose={onClose} size="md">
       <section aria-label="Oyun">
@@ -212,7 +219,18 @@ export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, aut
       <section aria-label="Tercihler">
         <h3>Tercihler</h3>
         <p className="note">Değerler oyun dengesi için seçilmiş örneklerdir; gerçek ürün özellikleri değildir. Markalarla bir bağ ya da sponsorluk yoktur.</p>
-        <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Sesler (sunucu uğultusu, yangın sireni, kesinti alarmı, bildirimler)</label>
+        <label className="check"><input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} data-pref="sound" /> Sesler (sunucu uğultusu, yangın sireni, kesinti alarmı, bildirimler, eylem sesleri)</label>
+        <label className="volume">
+          <span>Ses düzeyi</span>
+          <input type="range" min={0} max={100} step={5} value={Math.round(soundVolume * 100)} disabled={!sound} onChange={(e) => onSoundVolume(Number(e.target.value) / 100)} data-pref="soundVolume" aria-label="Ses düzeyi" />
+          <span className="volume-num">%{Math.round(soundVolume * 100)}</span>
+        </label>
+        <label className="check"><input type="checkbox" checked={music} onChange={(e) => onMusic(e.target.checked)} data-pref="music" /> Müzik (oyunun durumuna göre değişir: sakin, yoğun, gergin, gece)</label>
+        <label className="volume">
+          <span>Müzik düzeyi</span>
+          <input type="range" min={0} max={100} step={5} value={Math.round(musicVolume * 100)} disabled={!music} onChange={(e) => onMusicVolume(Number(e.target.value) / 100)} data-pref="musicVolume" aria-label="Müzik düzeyi" />
+          <span className="volume-num">%{Math.round(musicVolume * 100)}</span>
+        </label>
       </section>
 
       <section aria-label="Arayüz teması">

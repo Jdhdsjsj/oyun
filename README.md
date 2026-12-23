@@ -40,7 +40,9 @@ npm run dist:win     # Windows'ta: release/ klasörüne kurulum dosyası (SERVER
 5. **İş al.** Sözleşmeler (`C`) ekranında her iş türü farklı kaynak ister; tablo neyin eksik olduğunu gösterir.
 6. **Zamanı başlat.** `Boşluk` duraklatır/başlatır, `1` `2` `3` hızı değiştirir.
 
-Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve ekip, `A` araştırma, `P` müşteri mesajları, `B` hedefler ve başarımlar, `F` finans, `M` menü, `Esc` vazgeç.
+Oyunun içindeki **rehber** bu adımları ve sonrasını (güç, parçalardan toplama, araştırma, ekip, yedek güç, felaket önlemleri, oda açma, üst kat, rakipler) sırayla gösterir: üstteki şerit sıradaki adımı anlatır, `Y` bütün adımları açar.
+
+Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve ekip, `A` araştırma, `P` müşteri mesajları, `B` hedefler ve başarımlar, `Y` rehber, `K` kat değiştir, `F` finans, `M` menü, `Esc` vazgeç.
 
 ### Öne çıkan sistemler
 
@@ -65,7 +67,12 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Araştırma ağacı:** soğutma, enerji (güneş panelleri, batarya) ve donanım dalları. Güneş panelleri araştırılınca binanın dışında görünür; jeneratörün yakıt tankı ve egzoz bacası da dışarıdadır.
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dokuz aşamalı kariyer hedefi ve 21 başarım. Dördüncü aşama oyunun ana hedefidir; sonraki beş aşama büyüme hedefleridir (üst kat, GPU, bölgede ilk üç, bütün odalar, bölge liderliği). **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
-- **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri; arka plan müziği (Menü'den ayrı ayrı kapatılır ve düzeyi ayarlanır).
+- **Rehber (4.1.0):** dört bölümde on sekiz adım (temel kurulum, büyüme, ekip ve güvenlik, ileri düzey). Adımlar oyunun durumundan kendiliğinden işaretlenir; her adımın düğmesi ilgili yere götürür, istenmeyen adım geçilebilir.
+- **Bina ve katlar (4.1.0):** 1. kata çıkıldığında yer aşağı iner; zemin katın cephesi, girişi, avlusu ve iki katı aşan merdiven kulesi görünür. Kat değişimi kayarak olur.
+- **Çalışanlar (4.1.0):** figürler yol bulur: duvarları yalnızca kapılardan geçer, nesnelerin çevresinden dolaşır. Güvenlik görevlisi açık odaları sırayla dolaşır, enerji mühendisi sabah ve öğleden sonra güç cihazlarını denetler, her arızaya ekipten ayrı bir teknisyen gider.
+- **Ayrıntılı modeller (4.1.0):** raflarda kapı kolu, etiket, kablo demeti; soğutucularda panjur ve borular; güç ünitelerinde sigorta sıraları; masada klavye, çekmece ve ikinci ekran. Düşük grafik kalitesinde yalın modeller çizilir.
+- **Müzik ve sesler (4.1.0):** kayıt değil, oyunun içinde üretilen müzik; oyunun durumuna göre dört ruh hâli (sakin, yoğun, gergin, gece). Yerleştirme, satın alma, imza, sıra değişimi, kat değişimi gibi on iki yeni işaret sesi. Ses ve müzik düzeyi Menü'den ayrı ayrı ayarlanır.
 - **Rakipler ve bölge sıralaması (4.0.0):** beş kurgusal rakip şirket her gün büyür; sıralama puanı kapasite × müşteri memnuniyetidir. Rakipler ara sıra yeni salon açar, kesinti yaşar (iki gün boyunca gelen teklifler %10 daha çok öder) ya da fiyat kırar (üç gün boyunca %7 daha az). Piyasayı etkileyen olaylar 30. günden sonra başlar. Bölge liderine gelen teklifler %6 daha çok öder. Sıralama Hedefler penceresindedir (`B`).
 - **Senaryolar (4.0.0):** yeni oyun penceresinden seçilen altı süreli oyun: Devralınan tesis, Yapay zekâ çağı, Fırtına mevsimi, Dar bütçe, Hızlı büyüme, Zirve yarışı. Hedef süre dolmadan tutarsa senaryo kazanılır; süre dolsa da tesis işletilmeye devam edebilir.
 - **Katlar (3.3.0):** bina iki katlıdır. Sol kenardaki kat seçiciyle ya da `K` tuşuyla zemin kat ile 1. kat arasında geçilir; sahne her seferinde tek katı gösterir. 1. katta zemin katla aynı ölçüde dört oda vardır (A ve B sunucu salonu ₺26.000, enerji odası ₺12.000, ofis ₺9.000); her biri Tesis penceresinden ayrı satın alınır. Güç ve ağ bütün binada ortaktır, ısı oda oda ayrıdır.
@@ -104,10 +111,11 @@ Windows EXE iş akışı, paketlediği uygulamayı Windows makinesinde gerçekte
 
 - 3D montajda hangi parçanın kullanılacağı (kasa, anakart modeli, işlemci, güç kaynağı, ek soğutma) listeden seçilir; takma ve kablo bağlama 3D kasada yapılır. Kablolar köşeli çizilir, sürüklenmez: bağlantı noktasına tıklanır.
 - Jeneratörün kendisi enerji odasına kurulur; dışarıda görünen yakıt tankı ve egzoz bacasıdır.
-- Çalışan figürleri hedeflerine düz yürür; duvarların içinden geçebilirler.
+- Çalışan figürleri kat içinde yol bulur ama katlar arasında yürümez: başka kata giden çalışan o katta belirir. Yol, yürürken araya konan yeni nesneye göre yeniden hesaplanmaz.
 - Hedef aşamaları para ödülü vermez.
-- Rakipler ayrı tesisler olarak sahnede görünmez; yalnızca sıralama tablosunda ve bildirimlerde yer alırlar. Tamamlanan senaryoların listesi tutulmaz.
-- Sahne aynı anda tek katı gösterir; katlar üst üste çizilmez, katlar arasında merdiven ya da asansör modeli yoktur.
+- Rakipler ayrı tesisler olarak sahnede görünmez; yalnızca sıralama tablosunda ve bildirimlerde yer alırlar. Tamamlanan senaryoların en iyi günü bu cihazın tercihlerinde tutulur (kayıt dosyasında değil).
+- Sahne aynı anda tek katın içini gösterir. Üst kattayken alttaki kat yalnızca dışarıdan (cephe olarak) görünür; zemin kattayken üst kat çizilmez. Merdiven kulesi bir modeldir: içine girilmez.
+- Müzik ve sesler ölçülerek denendi (düzey, kırpılma, ruh hâli geçişi); kulakla dinlenmedi.
 - Ekipte maaş düzeyi ve vardiya kişi başına değil ekip içindir; çalışanların konforu yalnızca zemin kattaki operasyon odasının sıcaklığına bakar.
 - Akıcılık yalnızca ekran kartı olmayan derleme makinesinde ölçüldü; kendi bilgisayarındaki değeri Menü → Grafik kalitesi altında görürsün.
 - Sesler tarayıcıda ilk tıklamadan sonra başlar (tarayıcı kuralı).

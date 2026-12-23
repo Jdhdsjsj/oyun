@@ -9,7 +9,7 @@ import { companyHex } from './sim/company';
 import type { GameMode } from './sim/types';
 import type { BuildParts } from './sim/catalog';
 import { Ambience } from './audio/ambience';
-import { cuesForEvents, cuesForInbox, sirenFor } from './audio/cues';
+import { cueForAction, cuesForEvents, cuesForInbox, sirenFor, type SoundCue } from './audio/cues';
 import { desktopUpdate, type AutoUpdateState } from './game/desktop';
 import { BuilderModal } from './ui/Servers';
 import { CompanyModal, FacilityModal, FaultsModal, NetworkModal } from './ui/Systems';
@@ -147,10 +147,13 @@ export function App(): ReactElement {
   }, [dismissToast]);
 
   /** Eylemi uygular; sonucu kısa bir bildirimle gösterir. */
-  const run = useCallback((action: (s: GameState) => ActionResult, quiet = false): boolean => {
+  const run = useCallback((action: (s: GameState) => ActionResult, quiet = false, cue: SoundCue | null = 'click'): boolean => {
     const result = store.dispatch(action);
     if (!result.ok) pushToast('warn', result.reason);
     else if (!quiet) pushToast('success', result.message);
+    // Eylemin sesi: başarılıysa kendi sesi, başarısızsa hata sesi.
+    const sfx = cueForAction(result.ok, cue);
+    if (sfx) ambience.current?.play(sfx);
     return result.ok;
   }, [store, pushToast]);
 
@@ -245,13 +248,17 @@ export function App(): ReactElement {
   const changeFloor = useCallback((next: number) => {
     setFloor((current: number) => {
       const to = Math.max(0, Math.min(CONFIG.floors - 1, next));
-      if (to !== current) setSelectedId(null);
+      if (to !== current) {
+        setSelectedId(null);
+        ambience.current?.play('floor');
+      }
       return to;
     });
   }, []);
   const cycleFloor = useCallback(() => {
     setFloor((current: number) => (current + 1) % CONFIG.floors);
     setSelectedId(null);
+    ambience.current?.play('floor');
   }, []);
   // Masaüstü sürümü: yeni sürüm kendiliğinden indirilir, oyun kapanınca kurulur. Kapalıysa yalnızca haber verilir.
   const updateTold = useRef('');
@@ -278,7 +285,7 @@ export function App(): ReactElement {
   }, [pushToast, autoUpdate]);
   // Ses açık geldiyse ilk tıklamada ya da tuşta başlar: tarayıcılar sesi ancak kullanıcı etkileşiminden sonra çalar.
   useEffect(() => {
-    if (!sound || ambience.current?.active) return undefined;
+    if (!(sound || music) || ambience.current?.active) return undefined;
     const start = (): void => {
       window.removeEventListener('pointerdown', start);
       window.removeEventListener('keydown', start);
@@ -291,7 +298,28 @@ export function App(): ReactElement {
       window.removeEventListener('pointerdown', start);
       window.removeEventListener('keydown', start);
     };
-  }, [sound]);
+  }, [sound, music]);
+  // Ses ve müzik düzeyleri ayrı ayarlanır; ikisi de kapalıysa ses motoru durur.
+  useEffect(() => {
+    if (!sound && !music) { ambience.current?.stop(); return; }
+    ambience.current?.setVolumes(sound ? soundVolume : 0, music ? musicVolume : 0);
+  }, [sound, music, soundVolume, musicVolume, audioStarts]);
+  // Müziğin ruh hâli oyunun durumunu izler: tehlikede gerilir, gece sakinleşir, yoğun işte hareketlenir.
+  const musicHour = Math.floor(snap.minuteOfDay / 60);
+  const musicBusy = snap.load >= 0.75;
+  useEffect(() => {
+    ambience.current?.setMusic({
+      outage: snap.power.outage, hazard: snap.hazard !== null, alerts: snap.alertCount, hour: musicHour, load: musicBusy ? 1 : 0,
+      contracts: state.contracts.length, seed: state.runId, paused: speed === 0,
+    });
+  }, [audioStarts, snap.power.outage, snap.hazard, snap.alertCount, musicHour, musicBusy, state.contracts.length, state.runId, speed]);
+  /** Ayarlardan ses ya da müzik açılınca ses motorunu başlatır (tıklama bir kullanıcı etkileşimidir). */
+  const startAudio = (): void => {
+    ambience.current ??= new Ambience();
+    if (ambience.current.active) return;
+    if (ambience.current.start()) setAudioStarts((n: number) => n + 1);
+    else pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.');
+  };
   // Yangın sireni: yangın sürerken çalar; oyun duraklatılınca susar.
   useEffect(() => {
     ambience.current ??= new Ambience();
@@ -333,9 +361,9 @@ export function App(): ReactElement {
         setSheet('detail');
       }
     },
-    installTemplate(rackId, ref) { run((s) => installTemplate(s, rackId, ref)); },
-    fillRack(rackId, ref) { run((s) => fillRack(s, rackId, ref)); },
-    installBuild(rackId, build, name) { if (run((s) => installBuild(s, rackId, build, name))) setModal(null); },
+    installTemplate(rackId, ref) { run((s) => installTemplate(s, rackId, ref), false, 'buy'); },
+    fillRack(rackId, ref) { run((s) => fillRack(s, rackId, ref), false, 'buy'); },
+    installBuild(rackId, build, name) { if (run((s) => installBuild(s, rackId, build, name), false, 'buy')) setModal(null); },
     saveTemplate(name, build) { run((s) => saveTemplate(s, name, build)); },
     deleteTemplate(id) { run((s) => deleteTemplate(s, id)); },
     keepMemento(rackId, serverId) { run((s) => keepMemento(s, rackId, serverId)); },
@@ -345,12 +373,12 @@ export function App(): ReactElement {
     diagnose(incidentId, serverId, part) { run((s) => diagnose(s, incidentId, serverId, part)); },
     callTechnician(incidentId) { run((s) => callTechnician(s, incidentId)); },
     setAllCoolers(enabled) { run((s) => setAllCoolers(s, enabled)); },
-    setIspPlan(planId) { run((s) => setIspPlan(s, planId)); },
-    acceptMission() { run((s) => acceptMission(s)); },
+    setIspPlan(planId) { run((s) => setIspPlan(s, planId), false, 'buy'); },
+    acceptMission() { run((s) => acceptMission(s), false, 'sign'); },
     declineMission() { run((s) => declineMission(s)); },
     setCompany(patch) { run((s) => setCompany(s, patch)); },
-    hireStaff(role) { run((s) => hireStaff(s, role)); },
-    unlockRoom(roomId) { run((s) => unlockRoom(s, roomId)); },
+    hireStaff(role) { run((s) => hireStaff(s, role), false, 'sign'); },
+    unlockRoom(roomId) { run((s) => unlockRoom(s, roomId), false, 'buy'); },
     assignTechnician(rackId) { run((s) => assignTechnician(s, rackId)); },
     setRackUplink(rackId, switchId) { run((s) => setRackUplink(s, rackId, switchId)); },
     inspectServer(rackId, serverId) {
@@ -366,7 +394,7 @@ export function App(): ReactElement {
     setStaffPay(role, level) { run((s) => setStaffPay(s, role, level)); },
     setStaffShift(role, shift) { run((s) => setStaffShift(s, role, shift)); },
     giveStaffBonus(role) { run((s) => giveStaffBonus(s, role)); },
-    startResearch(id) { run((s) => startResearch(s, id)); },
+    startResearch(id) { run((s) => startResearch(s, id), false, 'research'); },
     respondComplaint(messageId, reply) { run((s) => respondComplaint(s, messageId, reply)); },
     markInboxRead() { if (store.state.inbox.some((m) => !m.read)) store.dispatch((s) => markInboxRead(s)); },
     setSettings(patch) { run((s) => setSettings(s, patch), true); },
@@ -382,7 +410,7 @@ export function App(): ReactElement {
       setSheet(null);
       sceneRef.current?.focus();
     },
-    acceptOffer(offerId) { run((s) => acceptOffer(s, offerId)); },
+    acceptOffer(offerId) { run((s) => acceptOffer(s, offerId), false, 'sign'); },
     refreshOffers() { run((s) => refreshOffers(s)); },
     open(kind) {
       setFinanceDay(null);
@@ -405,7 +433,7 @@ export function App(): ReactElement {
   const handlePlace = useCallback((type: ObjectTypeId, x: number, z: number, rot: Rot) => {
     const moving = placementRef.current?.moveId;
     if (moving !== undefined) {
-      if (run((s) => moveObject(s, moving, x, z, rot))) {
+      if (run((s) => moveObject(s, moving, x, z, rot), false, 'place')) {
         setPlacement(null);
         setSelectedId(moving);
         setSheet('detail');
@@ -413,7 +441,7 @@ export function App(): ReactElement {
       return;
     }
     const before = store.state.nextId;
-    const ok = run((s) => placeObject(s, type, x, z, rot));
+    const ok = run((s) => placeObject(s, type, x, z, rot), false, 'place');
     if (!ok) return;
     if (OBJECTS[type].kind === 'decor') return; // Kablo kanalı art arda döşenebilsin.
     setPlacement(null);
@@ -698,7 +726,9 @@ export function App(): ReactElement {
           onQuality={setQuality} onClose={() => setModal(null)}
           theme={theme} onTheme={setTheme}
           sound={sound}
-          onSound={(v) => { setSound(v); if (v) { ambience.current ??= new Ambience(); if (!ambience.current.start()) pushToast('warn', 'Bu tarayıcı ses üretimini desteklemiyor.'); } else { ambience.current?.stop(); } }}
+          onSound={(v) => { setSound(v); if (v) startAudio(); }}
+          music={music} onMusic={(v) => { setMusic(v); if (v) startAudio(); }}
+          soundVolume={soundVolume} onSoundVolume={setSoundVolume} musicVolume={musicVolume} onMusicVolume={setMusicVolume}
           onOpen={(kind) => setModal(kind)}
           getFrameMs={() => sceneRef.current?.debug().frameMs ?? null}
         />
@@ -727,7 +757,7 @@ export function App(): ReactElement {
         <Confirm
           title={`${objectLabel(removing)} kaldırılsın mı?`} confirmLabel={`Kaldır ve sat (+${money(objectResaleValue(removing))})`} tone="danger"
           onCancel={() => setDialog(null)}
-          onConfirm={() => { run((s) => removeObject(s, removing.id)); setDialog(null); }}
+          onConfirm={() => { run((s) => removeObject(s, removing.id), false, 'remove'); setDialog(null); }}
         >
           <p>
             Geri satış değeri <strong>{money(objectResaleValue(removing))}</strong> kasana eklenir (alış fiyatının yarısı).

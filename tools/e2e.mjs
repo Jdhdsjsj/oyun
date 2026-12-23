@@ -513,9 +513,39 @@ try {
   const sig = await G(page, () => window.__servercore.ambience().measure());
   check('Ortam sesi gerçekten sinyal üretir (hoparlöre giden düzey ölçüldü, kırpılma yok)', sig.state === 'running' && sig.rms > 0.002 && sig.peak < 0.9, JSON.stringify(sig));
   check('Menüde akıcılık (kare/sn) göstergesi var', /kare\/sn/.test(await txt(page, '[data-fps]')) || /ölçülüyor/.test(await txt(page, '[data-fps]')), await txt(page, '[data-fps]'));
+  // Müzik: ölçüler planlanır, ruh hâli oyunun durumunu izler, düzeyi ayrı ayarlanır.
+  const mus = await G(page, () => { const a = window.__servercore.ambience(); return { music: a.music, mix: a.mix, on: document.querySelector('[data-pref="music"]').checked }; });
+  check('Müzik varsayılan açıktır: ölçüler planlanıp çalınır, ruh hâli seçilir', mus.on && mus.music.bars >= 1 && mus.music.notes >= 4 && ['sakin', 'yogun', 'gergin', 'gece'].includes(mus.music.mood) && mus.mix.music === 0.5 && mus.mix.sound === 0.8, JSON.stringify(mus));
+  const tense = await G(page, async () => {
+    const sc = window.__servercore; const a = sc.ambience(); const store = sc.store;
+    const keep = store.state.power; const speed = store.getSnapshot().speed;
+    const out = structuredClone(store.state);
+    out.power = { ...out.power, outageStart: out.minute, outageEnd: out.minute + 600 };
+    store.replace(out); store.setSpeed(0);
+    await new Promise((r) => setTimeout(r, 6500));
+    const during = a.music.mood;
+    const back = structuredClone(store.state); back.power = keep; store.replace(back); store.setSpeed(speed);
+    return { during };
+  });
+  check('Şebeke kesintisinde müzik gerginleşir', tense.during === 'gergin', JSON.stringify(tense));
+  await G(page, () => { const el = document.querySelector('[data-pref="musicVolume"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '20'); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForTimeout(250);
+  const vol = await G(page, () => ({ mix: window.__servercore.ambience().mix, pref: JSON.parse(localStorage.getItem('servercore.prefs')).musicVolume }));
+  check('Müzik düzeyi kaydırıcıyla ayarlanır ve saklanır', vol.mix.music === 0.2 && vol.pref === 0.2, JSON.stringify(vol));
+  const cueAll = await G(page, async () => {
+    const a = window.__servercore.ambience();
+    const list = ['warn', 'day', 'rank_up', 'rank_down', 'place', 'remove', 'buy', 'sign', 'research', 'floor', 'click', 'error'];
+    const before = { ...a.played };
+    for (const c of list) { a.play(c); await new Promise((r) => setTimeout(r, 80)); }
+    return list.filter((c) => (a.played[c] ?? 0) > (before[c] ?? 0)).length;
+  });
+  check('On iki yeni işaret sesi hatasız çalar (yerleştirme, satın alma, imza, sıra, kat...)', cueAll === 12, String(cueAll));
   await page.click('[data-pref="sound"]');
   await page.waitForTimeout(200);
-  check('Ses menüden kapatılabilir; tercih saklanır', (await G(page, () => !window.__servercore.ambience().active && JSON.parse(localStorage.getItem('servercore.prefs')).sound === false)));
+  check('Sesler menüden kapatılabilir: sesler susar, müzik sürer; tercih saklanır', (await G(page, () => { const a = window.__servercore.ambience(); return a.active && a.mix.sound === 0 && a.mix.music > 0 && JSON.parse(localStorage.getItem('servercore.prefs')).sound === false; })));
+  await page.click('[data-pref="music"]');
+  await page.waitForTimeout(200);
+  check('Müzik de kapatılınca ses motoru durur; tercih saklanır', (await G(page, () => !window.__servercore.ambience().active && JSON.parse(localStorage.getItem('servercore.prefs')).music === false)));
   // Tema: menüden değişir, tercih saklanır.
   await page.click('[data-theme-pick="buz"]');
   const themeLight = await G(page, () => ({ attr: document.documentElement.dataset.theme ?? null, pref: JSON.parse(localStorage.getItem('servercore.prefs')).theme, scheme: getComputedStyle(document.documentElement).colorScheme, scene: window.__servercore.scene().scene.background.getHex() }));
@@ -758,11 +788,107 @@ try {
   await place(page, 'rack_l', 6, 3);
   for (let i = 0; i < 3; i++) await page.click('.detail [data-buy-server="perf"]');
   await page.keyboard.press('Escape');
-  await runFor(page, 300, '1');
+  await runFor(page, 1500, '2');
   await page.waitForSelector('[data-scenario-dialog]', { timeout: 8000 });
   const scWin = await G(page, () => ({ kind: document.querySelector('[data-scenario-dialog]').getAttribute('data-scenario-dialog'), text: document.querySelector('.modal').textContent, result: window.__servercore.store.getSnapshot().state.scenario.result }));
   check('Senaryo hedefi tutunca "Senaryo tamamlandı" penceresi açılır ve sonuç kaydedilir', scWin.kind === 'kazanildi' && /Devralınan tesis/.test(scWin.text) && scWin.result === 'kazanildi', JSON.stringify(scWin).slice(0, 300));
   await shot(page, 'v4-04-senaryo-tamam');
+  await page.context().close();
+
+  // ============================================================ J3) Rehber, yürüme yolları, bina ve ayrıntılı modeller
+  page = await newPage(1440, 900);
+  await page.waitForSelector('.tutorial');
+  let gd = await G(page, () => ({ step: document.querySelector('.tutorial').getAttribute('data-guide-step'), chapter: document.querySelector('[data-guide-chapter-name]').textContent, dots: document.querySelectorAll('.tutorial-steps li').length }));
+  check('Rehber şeridi ilk bölümle açılır: Temel kurulum, 0/18, altı adım', gd.step === 'raf' && /Temel kurulum · 0\/18/.test(gd.chapter) && gd.dots === 6, JSON.stringify(gd));
+  await page.click('[data-guide-skip]');
+  await page.waitForTimeout(150);
+  gd = await G(page, () => ({ step: document.querySelector('.tutorial').getAttribute('data-guide-step'), skipped: JSON.parse(localStorage.getItem('servercore.prefs')).guideSkipped }));
+  check('"Adımı geç" sıradaki adıma atlar ve tercih olarak saklanır', gd.step === 'sunucu' && gd.skipped.join() === 'raf', JSON.stringify(gd));
+  await page.keyboard.press('y');
+  await page.waitForSelector('.guide-list');
+  const gm = await G(page, () => ({
+    items: document.querySelectorAll('[data-guide-item]').length, chapters: document.querySelectorAll('[data-guide-chapter-box]').length,
+    now: document.querySelector('[data-guide-status="now"]')?.getAttribute('data-guide-item'),
+    skippedLabel: /geçildi/.test(document.querySelector('[data-guide-item="raf"]').textContent),
+    fits: (() => { const r = document.querySelector('.modal').getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1; })(),
+  }));
+  check('Rehber penceresi (Y): dört bölümde on sekiz adım; sıradaki ve geçilen adım işaretli', gm.items === 18 && gm.chapters === 4 && gm.now === 'sunucu' && gm.skippedLabel && gm.fits, JSON.stringify(gm));
+  await shot(page, 'v4-05-rehber');
+  await page.click('[data-guide-go="masa"]');
+  await page.waitForTimeout(200);
+  check('Rehberdeki düğme ilgili yere götürür: "Masa seç" masa yerleştirmeyi başlatır', /Çalışma Masası/.test(await txt(page, '.placing')) && !(await has(page, '.guide-list')), await txt(page, '.placing'));
+  await page.keyboard.press('Escape');
+  // Güvenlik görevlisi devriyede odalar arasında yalnızca kapılardan geçer.
+  await patch(page, (st) => {
+    st.money = 500000; st.settings.disasters = false; st.power.nextOutage = 99999999;
+    let id = st.nextId;
+    const put = (type, x, z) => st.objects.push({ id: id++, type, x, z, rot: 0, enabled: true, servers: [] });
+    put('desk', 11, 8); put('desk', 12, 8); put('pdu_l', 12, 1);
+    for (let z = 2; z <= 10; z += 2) put('rack_l', 5, z);
+    st.nextId = id;
+    st.staff = ['guvenlik'];
+    st.crew = { guvenlik: { morale: 70, pay: 'normal', shift: 'tam', lowTicks: 0, bonusDay: 0 } };
+  });
+  await page.waitForTimeout(400);
+  const walk = [];
+  for (let stepNo = 0; stepNo < 4; stepNo++) {
+    await patch(page, (st, m) => { st.minute = m; }, stepNo * 120 + 10);
+    for (let i = 0; i < 80; i++) {
+      await page.waitForTimeout(90);
+      const f = await G(page, () => window.__servercore.scene().extrasInfo().figures[0]);
+      if (f) walk.push({ stepNo, ...f });
+      if (f && f.pose !== 'walk' && i > 4) break;
+    }
+  }
+  const doorRowsX = [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]].map(([a, b]) => [a - 7, b - 7]);
+  const doorColsZ = [[11.1, 12.9], [15.1, 16.9]].map(([a, b]) => [a - 14, b - 14]);
+  let crossings = 0;
+  let through = 0;
+  for (let i = 1; i < walk.length; i++) {
+    const a = walk[i - 1];
+    const b = walk[i];
+    if (a.stepNo !== b.stepNo) continue;
+    for (const wx of [-4, 4]) {
+      if ((a.x - wx) * (b.x - wx) < 0) {
+        crossings++;
+        const z = a.z + (b.z - a.z) * ((wx - a.x) / (b.x - a.x));
+        if (!doorRowsX.some(([lo, hi]) => z >= lo - 0.06 && z <= hi + 0.06)) through++;
+      }
+    }
+    if ((a.z + 1) * (b.z + 1) < 0) {
+      const x = a.x + (b.x - a.x) * ((-1 - a.z) / (b.z - a.z));
+      if (x > -4 && x < 4) {
+        crossings++;
+        if (!doorColsZ.some(([lo, hi]) => x >= lo - 0.06 && x <= hi + 0.06)) through++;
+      }
+    }
+  }
+  check('Devriyedeki görevli yürür, dönüş noktalarından geçer ve duvarları yalnızca kapılardan aşar', walk.some((w) => w.pose === 'walk') && walk.some((w) => w.waypoints >= 2) && crossings >= 2 && through === 0, JSON.stringify({ samples: walk.length, crossings, through, maxWp: Math.max(0, ...walk.map((w) => w.waypoints)) }));
+  // Bina: üst kata çıkınca yer aşağı iner, zemin katın cephesi görünür; inince geri gelir.
+  let bi = await G(page, () => window.__servercore.scene().buildingInfo());
+  check('Zemin katta altta kat görünmez; merdiven kulesi iki katı da aşar', bi.storeysBelow === 0 && bi.siteY === 0 && bi.tower.height > 7.5 && bi.doors === 2, JSON.stringify(bi));
+  await page.keyboard.press('k');
+  await page.waitForFunction(() => window.__servercore.scene().buildingInfo().level === 1, null, { timeout: 8000 });
+  bi = await G(page, () => ({ ...window.__servercore.scene().buildingInfo(), yardY: window.__servercore.scene().extrasInfo().yardY, floor: window.__servercore.scene().activeFloor }));
+  check('1. kata çıkınca zemin katın cephesi aşağıda görünür; yer ve avlu bir kat aşağı iner', bi.floor === 1 && bi.storeysBelow === 1 && bi.windows >= 12 && Math.abs(bi.siteY + 3.8) < 0.01 && Math.abs(bi.yardY + 3.8) < 0.01, JSON.stringify(bi));
+  await page.waitForTimeout(300);
+  await shot(page, 'v4-06-ust-kat-bina');
+  await page.keyboard.press('k');
+  await page.waitForFunction(() => window.__servercore.scene().buildingInfo().level === 0, null, { timeout: 8000 });
+  bi = await G(page, () => window.__servercore.scene().buildingInfo());
+  check('Zemin kata inince yer eski düzeyine döner', bi.storeysBelow === 0 && bi.siteY === 0, JSON.stringify(bi));
+  // Ayrıntılı modeller: düşük kalitede yalın, yüksek kalitede ayrıntılı çizilir.
+  const detail = await G(page, async () => {
+    const sc = window.__servercore.scene();
+    const wait = () => new Promise((r) => setTimeout(r, 250));
+    sc.setQuality('high'); await wait();
+    const high = sc.debug().parts;
+    sc.setQuality('low'); await wait();
+    const low = sc.debug().parts;
+    sc.setQuality('high'); await wait();
+    return { high, low, again: sc.debug().parts, objects: sc.debug().objects };
+  });
+  check('Modeller yüksek kalitede ayrıntılı, düşük kalitede yalın çizilir', detail.low > 0 && detail.high > detail.low * 1.6 && detail.again === detail.high, JSON.stringify(detail));
   await page.context().close();
 
   // ============================================================ K) Çözünürlükler

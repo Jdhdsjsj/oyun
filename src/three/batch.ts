@@ -79,6 +79,13 @@ export class PartBatch {
     }
   }
 
+  /** Çizilen parça (örnek) sayısı: test ve tanılama için. */
+  get instances(): number {
+    let n = 0;
+    for (const mesh of this.meshes.values()) n += mesh.count;
+    return n;
+  }
+
   /** Çizim çağrısı sayısı (performans göstergesi için). */
   get drawCalls(): number {
     let n = 0;

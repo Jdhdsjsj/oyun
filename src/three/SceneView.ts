@@ -70,6 +70,8 @@ export interface SceneDebug {
   frameMs: number;
   shadows: boolean;
   objects: number;
+  /** Nesne modellerini oluşturan parça sayısı (ayrıntılı modelde daha çoktur). */
+  parts: number;
 }
 
 const MAX_LEDS = 4096;
@@ -790,6 +792,7 @@ export class SceneView {
       frameMs: this.frameMs,
       shadows: this.shadowsOn,
       objects: this.state?.objects.length ?? 0,
+      parts: this.batch.instances,
     };
   }
 

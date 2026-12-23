@@ -60,6 +60,7 @@ export class SceneExtras {
   private readonly materials: THREE.Material[] = [];
   private readonly roleMaterials = new Map<string, THREE.Material>();
   private readonly skin: THREE.Material;
+  private readonly hair: THREE.Material;
   private readonly trousers: THREE.Material;
   private readonly panelGlass: THREE.MeshStandardMaterial;
   private readonly lamp: THREE.MeshBasicMaterial;
@@ -77,6 +78,7 @@ export class SceneExtras {
       return m;
     };
     this.skin = std(0xd9b08c, 0.8, 0);
+    this.hair = std(0x2b2118, 0.9, 0);
     this.trousers = std(0x27324a, 0.8, 0);
     const concrete = std(0x39455c, 0.95, 0);
     const steel = std(0x8b97ab, 0.45, 0.7);
@@ -178,6 +180,16 @@ export class SceneExtras {
     add(body, this.box, shirt, [0.08, 0.36, 0.1], [-0.21, 0.26, -0.03]);
     add(body, this.box, shirt, [0.08, 0.36, 0.1], [0.21, 0.26, -0.03]);
     add(body, this.ball, this.skin, [0.21, 0.23, 0.21], [0, 0.6, 0]);
+    // Saç ya da işe özgü başlık: teknisyende turuncu baret, güvenlikte koyu şapka.
+    if (role === 'teknisyen') {
+      add(body, this.ball, this.roleMaterial('teknisyen'), [0.25, 0.14, 0.25], [0, 0.69, 0]);
+      add(body, this.box, this.roleMaterial('teknisyen'), [0.26, 0.02, 0.12], [0, 0.66, -0.12]);
+    } else if (role === 'guvenlik') {
+      add(body, this.box, this.trousers, [0.23, 0.07, 0.23], [0, 0.71, 0]);
+      add(body, this.box, this.trousers, [0.23, 0.02, 0.1], [0, 0.68, -0.13]);
+    } else {
+      add(body, this.ball, this.hair, [0.225, 0.14, 0.225], [0, 0.68, 0.015]);
+    }
     const standLegs = new THREE.Group();
     add(standLegs, this.box, this.trousers, [0.12, 0.78, 0.13], [-0.085, 0.39, 0]);
     add(standLegs, this.box, this.trousers, [0.12, 0.78, 0.13], [0.085, 0.39, 0]);
@@ -319,11 +331,17 @@ export class SceneExtras {
         const legs = f.standLegs.children;
         if (legs[0]) legs[0].rotation.x = swing;
         if (legs[1]) legs[1].rotation.x = -swing;
+        // Kollar bacakların tersine sallanır (gövdenin ikinci ve üçüncü parçası).
+        const arms = f.body.children;
+        if (arms[1]) arms[1].rotation.x = -swing * 0.7;
+        if (arms[2]) arms[2].rotation.x = swing * 0.7;
       }
       if (f.path.length === 0 && (f.pose !== f.rest || f.root.position.distanceToSquared(f.target) > 0.0009)) {
         f.root.position.copy(f.target);
         f.root.rotation.y = f.facing;
         for (const leg of f.standLegs.children) leg.rotation.x = 0;
+        if (f.body.children[1]) f.body.children[1].rotation.x = 0;
+        if (f.body.children[2]) f.body.children[2].rotation.x = 0;
         this.applyPose(f, f.rest);
       }
     }
