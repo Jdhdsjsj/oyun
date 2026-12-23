@@ -66,6 +66,7 @@ Diğer kısayollar: `G` ızgara, `H` ısı haritası, `T` tesis yönetimi ve eki
 - **Müşteriler:** adı olan muhataplar, gelen kutusu, şikâyetler, gecikme ve hizmet cezaları, itibar, sadık müşteriler.
 - **Hedefler ve başarımlar (B):** dört aşamalı kariyer hedefi ve 14 başarım. **Zorluk:** kolay / normal / zor (başlangıç parası ve felaket sıklığı).
 - **Sesler:** sunucu uğultusu, kesinti alarmı, yangın sireni, müşteri mesajı ve başarı sesleri (Menü'den kapatılır).
+- **Büyük odalar (3.2.0):** sunucu odası ve ikinci salon 10×14, enerji odası 8×6, operasyon odası 8×8 kare. Eski kayıtlar açılır: ilk üç odadaki nesneler yerinde kalır, ikinci salondakiler salonla birlikte kayar.
 - **İnternet sağlayıcıları:** dört sağlayıcı, 14 tarife (100 Mbps – 10 Gbps): ucuz Marmara Net, dengeli Anadolu Fiber, kurulum ücreti almayan Boğaz Telekom, DDoS saldırısını hatta süzen Kalkan Net.
 - **Arayüz temaları:** varsayılan tam siyah; beyaz (Buz) ve Gece Mavisi seçenek. Siyah temada 3D sahnenin zemini de siyahtır.
 - **Şirket kimliği:** ad, renk, logo, şirket geçmişi, hatıra rafı. **Kariyer** ve **serbest** mod.

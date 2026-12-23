@@ -107,9 +107,11 @@ export type ObjectTypeId = keyof typeof OBJECTS;
 
 export const CONFIG = {
   /** Kayıt dosyası şema sürümü. Durum yapısı değişirse artır ve save.ts içinde geçiş yaz. */
-  saveVersion: 3,
+  saveVersion: 4,
 
-  grid: { w: 24, d: 10 },
+  grid: { w: 28, d: 14 },
+  /** v4'te odalar büyüdü: eski ızgaranın derinliği, ikinci salonun eski başlangıcı ve sağa kaydığı kare sayısı. */
+  oldLayout: { d: 10, w: 24, hallX: 14, hallShift: 4 },
   /** İkinci salon eklenmeden önceki ızgara genişliği; eski kayıtların sıcaklık haritası buna göre taşınır. */
   legacyGridW: 14,
   /** Altyapı cihazlarının ürettiği ısı: taşıdıkları gücün küçük bir payı kayıp olarak odaya yayılır. */
@@ -295,19 +297,19 @@ export interface RoomDef {
 
 export const ROOMS: readonly RoomDef[] = [
   {
-    id: 'sunucu', name: 'Sunucu odası', x0: 0, x1: 9, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
+    id: 'sunucu', name: 'Sunucu odası', x0: 0, x1: 9, z0: 0, z1: 13, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
     hint: 'Raflar, soğutucular ve ağ anahtarları buraya kurulur.', color: 0x3fe0d0,
   },
   {
-    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 13, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
+    id: 'enerji', name: 'Enerji odası', x0: 10, x1: 17, z0: 0, z1: 5, kinds: ['pdu', 'ups', 'generator', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
     hint: 'Güç üniteleri, UPS ve jeneratör buraya kurulur. Cihazlar ısı üretir; gerekirse soğutucu koy.', color: 0xffb547,
   },
   {
-    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 13, z0: 6, z1: 9, kinds: ['desk', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
+    id: 'operasyon', name: 'Operasyon odası', x0: 10, x1: 17, z0: 6, z1: 13, kinds: ['desk', 'cooler', 'decor', 'suppression', 'camera', 'pump'],
     hint: 'Çalışanların masaları buraya konur; her çalışana bir masa gerekir.', color: 0x5aaaff,
   },
   {
-    id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 14, x1: 23, z0: 0, z1: 9, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
+    id: 'sunucu2', name: 'İkinci sunucu salonu', x0: 18, x1: 27, z0: 0, z1: 13, kinds: ['rack', 'cooler', 'switch', 'decor', 'suppression', 'camera', 'pump', 'firewall'],
     hint: 'Satın alınınca açılan ikinci salon. Kendi soğutmasını ister; güç ve ağ ortaktır.', color: 0x5be38c, price: 18000,
   },
 ];
@@ -318,9 +320,9 @@ export const ROOMS: readonly RoomDef[] = [
  */
 export interface WallDef { axis: 'x' | 'z'; at: number; from: number; to: number; doors: readonly (readonly [number, number])[] }
 export const WALLS: readonly WallDef[] = [
-  { axis: 'x', at: 10, from: 0, to: 10, doors: [[2.1, 3.9], [7.1, 8.9]] },
-  { axis: 'z', at: 6, from: 10, to: 14, doors: [[11.1, 12.9]] },
-  { axis: 'x', at: 14, from: 0, to: 10, doors: [[2.1, 3.9], [7.1, 8.9]] },
+  { axis: 'x', at: 10, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
+  { axis: 'z', at: 6, from: 10, to: 18, doors: [[11.1, 12.9], [15.1, 16.9]] },
+  { axis: 'x', at: 18, from: 0, to: 14, doors: [[2.1, 3.9], [7.1, 8.9], [11.1, 12.9]] },
 ];
 
 /** Her karenin oda numarası (ROOMS sırası; oda dışı −1). Isı hesabında duvarlar bu haritayla ayrılır. */

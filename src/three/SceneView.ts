@@ -685,10 +685,10 @@ export class SceneView {
     const { width: W, depth: D } = roomSize();
     // Dar ekranlarda odanın tamamı görünsün diye kamera biraz geri çekilir.
     const aspect = this.camera.aspect || 1.6;
-    const dist = THREE.MathUtils.clamp(16 * Math.max(1, 1.5 / aspect), 14, 38);
+    const dist = THREE.MathUtils.clamp(21 * Math.max(1, 1.5 / aspect), 18, 46);
     // Açılışta ilk sunucu odası ile enerji / operasyon şeridi görünür; ikinci salon için kamera sağa kaydırılır.
-    this.controls.target.set(-W / 2 + 7.2, 0.2, 0.9);
-    const dir = new THREE.Vector3(5.04, 8.2, D * 0.98).normalize();
+    this.controls.target.set(-W / 2 + 9, 0.2, D * 0.08);
+    const dir = new THREE.Vector3(5.04, 8.2, 9.8).normalize();
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist);
     this.camera.lookAt(this.controls.target);
     this.controls.update();

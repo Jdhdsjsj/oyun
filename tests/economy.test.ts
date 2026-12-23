@@ -291,7 +291,7 @@ test('taşıma: nesne para kaybı olmadan, içindekilerle birlikte yeni yerine g
   const onCooler = moveObject(s, rackId, 5, 3, 0);
   assert.equal(onCooler.ok, false);
   if (!onCooler.ok) assert.match(onCooler.reason, /Bu alan dolu/);
-  const outside = moveObject(s, rackId, 4, 9, 0);
+  const outside = moveObject(s, rackId, 4, CONFIG.grid.d - 1, 0);
   assert.equal(outside.ok, false);
   const wrongRoom = moveObject(s, rackId, 11, 4, 0);
   assert.equal(wrongRoom.ok, false);

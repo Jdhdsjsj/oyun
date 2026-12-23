@@ -290,7 +290,7 @@ test('duvarlar ısıyı ayırır: sunucu odasındaki ısı enerji ve operasyon o
   const hot = runTicks({ ...state, objects: state.objects.filter((o) => o.type !== 'cool_l'), contracts: [contract(1, { cpu: 70, ram: 8, storage: 1, net: 10 }, 2000, 75)] }, 150).state;
   const rackCell = hot.temps[4 * CONFIG.grid.w + 4]!;
   assert.ok(rackCell > CONFIG.thermal.ambient, 'raf karesi ısınır');
-  for (const [x, z] of [[10, 9], [13, 9], [14, 0], [23, 9]] as const) assert.ok(Math.abs(hot.temps[z * CONFIG.grid.w + x]! - CONFIG.thermal.ambient) < 0.01, `(${x},${z}) ortam sıcaklığında`);
+  for (const [x, z] of [[10, 9], [13, 9], [18, 0], [27, 13]] as const) assert.ok(Math.abs(hot.temps[z * CONFIG.grid.w + x]! - CONFIG.thermal.ambient) < 0.01, `(${x},${z}) ortam sıcaklığında`);
 });
 
 test('altyapı ısısı: güç ünitesi, UPS, jeneratör ve dolu masalar bulundukları odayı ısıtır', () => {
@@ -339,7 +339,7 @@ test('aşırı ısınan güç ünitesi daha az güç dağıtır; enerji odasına
 test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi ısısı ayrıdır', () => {
   const { state } = facility(2);
   assert.deepEqual(lockedRooms(state), ['sunucu2']);
-  const early = placeObject(state, 'rack_s', 16, 3, 0);
+  const early = placeObject(state, 'rack_s', 20, 3, 0);
   assert.equal(early.ok, false);
   if (!early.ok) assert.match(early.reason, /İkinci sunucu salonu henüz açılmadı.*Tesis yönetimi/);
   assert.equal(unlockRoom({ ...state, money: 500 }, 'sunucu2').ok, false, 'parası yetmeyen açamaz');
@@ -349,7 +349,7 @@ test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi 
   assert.equal(opened.ledger.purchases - state.ledger.purchases, 18000);
   assert.deepEqual(lockedRooms(opened), []);
   assert.equal(unlockRoom(opened, 'sunucu2').ok, false, 'ikinci kez satın alınmaz');
-  let s = must(placeObject(opened, 'rack_l', 16, 3, 0));
+  let s = must(placeObject(opened, 'rack_l', 20, 3, 0));
   const rackB = s.objects.at(-1)!.id;
   s = add(s, rackB, 'bal', 4);
   const before = computeSnapshot(opened).nominal.cpu;
@@ -358,12 +358,12 @@ test('ikinci sunucu salonu: kilitli başlar, satın alınınca açılır, kendi 
   assert.equal(snap.racks[rackB]!.connected, true);
   // Taşıma: açık salona taşınır, kilitliyken taşınamaz.
   const rackA = state.objects.find((o) => o.type === 'rack_l')!.id;
-  assert.equal(moveObject(state, rackA, 18, 5, 0).ok, false);
-  assert.ok(moveObject(opened, rackA, 18, 5, 0).ok);
+  assert.equal(moveObject(state, rackA, 22, 5, 0).ok, false);
+  assert.ok(moveObject(opened, rackA, 22, 5, 0).ok);
   // Isı: ikinci salondaki raf birinci salonu ısıtmaz.
   const busy: GameState = { ...s, contracts: [contract(1, { cpu: 130, ram: 8, storage: 1, net: 10 }, 2000, 75)] };
   const later = runTicks(busy, 200).state;
-  assert.ok(later.temps[3 * CONFIG.grid.w + 16]! > CONFIG.thermal.ambient + 1, 'ikinci salondaki raf kendi salonunu ısıtır');
+  assert.ok(later.temps[3 * CONFIG.grid.w + 20]! > CONFIG.thermal.ambient + 1, 'ikinci salondaki raf kendi salonunu ısıtır');
   assert.ok(Math.abs(later.temps[9 * CONFIG.grid.w + 13]! - CONFIG.thermal.ambient) < 0.01, 'operasyon odası etkilenmez');
   // Kayıt
   const loaded = parseSave(serializeSave(s, 1));

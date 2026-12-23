@@ -131,7 +131,18 @@ function migrateV1(raw: unknown): unknown {
 }
 
 /** Eski sürümden bir sonrakine geçişler: anahtar = kaynak sürüm. */
-const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state };
+/**
+ * v3 → v4: odalar büyüdü ve ikinci sunucu salonu sağa kaydı. İlk üç odadaki nesnelerin yeri aynıdır;
+ * ikinci salondakiler salonla birlikte kayar. Sıcaklık haritası okunurken `remapTemps` ile taşınır.
+ */
+function migrateV3(raw: unknown): unknown {
+  if (!isObj(raw) || !Array.isArray(raw.objects)) return raw;
+  const { hallX, hallShift } = CONFIG.oldLayout;
+  const objects = (raw.objects as unknown[]).map((o) => (isObj(o) && typeof o.x === 'number' && o.x >= hallX ? { ...o, x: o.x + hallShift } : o));
+  return { ...raw, objects };
+}
+
+const MIGRATIONS: Record<number, (state: unknown) => unknown> = { 1: migrateV1, 2: (state) => state, 3: migrateV3 };
 
 // ---------------------------------------------------------------- doğrulama
 

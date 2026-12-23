@@ -107,13 +107,19 @@ export function lockedRooms(state: Pick<GameState, 'unlocked'>): string[] {
   return ROOMS.filter((r) => r.price !== undefined && !open.includes(r.id)).map((r) => r.id);
 }
 
-/** Eski (dar) ızgaradan gelen sıcaklık haritasını yeni ızgaraya taşır; tanınmayan boyutta ortam sıcaklığıyla başlar. */
+/**
+ * Eski ızgaralardan gelen sıcaklık haritasını yeni ızgaraya taşır: 14×10 (ilk sürümler) ve 24×10 (v2–v3).
+ * İkinci salonun kareleri salonla birlikte sağa kayar; yeni kareler ve tanınmayan boyuttaki haritalar ortam sıcaklığıyla başlar.
+ */
 export function remapTemps(old: unknown): number[] {
   const { w, d } = CONFIG.grid;
   const out = new Array<number>(w * d).fill(CONFIG.thermal.ambient);
-  const ow = CONFIG.legacyGridW;
-  if (Array.isArray(old) && old.length === ow * d) {
-    for (let z = 0; z < d; z++) for (let x = 0; x < ow; x++) out[z * w + x] = safe(old[z * ow + x], CONFIG.thermal.ambient);
+  if (!Array.isArray(old)) return out;
+  const L = CONFIG.oldLayout;
+  const ow = old.length === CONFIG.legacyGridW * L.d ? CONFIG.legacyGridW : old.length === L.w * L.d ? L.w : 0;
+  if (ow === 0) return out;
+  for (let z = 0; z < L.d; z++) {
+    for (let x = 0; x < ow; x++) out[z * w + (x < L.hallX ? x : x + L.hallShift)] = safe(old[z * ow + x], CONFIG.thermal.ambient);
   }
   return out;
 }

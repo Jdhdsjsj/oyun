@@ -99,10 +99,10 @@ test('v1 kaydı güncel sürüme taşınır: nesneler, sunucular, para, sözleş
   assert.deepEqual([s.contracts[0]!.req.gpu, s.contracts[0]!.req.net], [0, 0], 'eski sözleşmeler yeni kaynak istemez');
   assert.equal(s.history.length, v1.state.history.length);
   assert.equal(s.history[0]!.income, v1.state.history[0].income);
-  assert.equal(v1.state.temps.length, CONFIG.legacyGridW * CONFIG.grid.d, 'eski kayıt dar ızgarayla kaydedilmişti');
+  assert.equal(v1.state.temps.length, CONFIG.legacyGridW * CONFIG.oldLayout.d, 'eski kayıt dar ızgarayla kaydedilmişti');
   assert.equal(s.temps.length, CONFIG.grid.w * CONFIG.grid.d);
   assert.deepEqual(s.temps, remapTemps(v1.state.temps), 'sıcaklık haritası kare kare yeni ızgaraya taşınır');
-  for (let z = 0; z < CONFIG.grid.d; z++) for (let x = 0; x < CONFIG.legacyGridW; x++) assert.equal(s.temps[z * CONFIG.grid.w + x], v1.state.temps[z * CONFIG.legacyGridW + x]);
+  for (let z = 0; z < CONFIG.oldLayout.d; z++) for (let x = 0; x < CONFIG.legacyGridW; x++) assert.equal(s.temps[z * CONFIG.grid.w + x], v1.state.temps[z * CONFIG.legacyGridW + x]);
   assert.deepEqual(s.unlocked, [], 'ikinci salon kilitli başlar');
   assert.equal(s.net.legacyUplink, true);
   assert.equal(s.mode, 'kariyer');

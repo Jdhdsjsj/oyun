@@ -101,7 +101,7 @@ try {
   // ============================================================ A) Yeni oyun: 6 adımlı kurulum
   page = await newPage();
   s = await st(page);
-  check('Yeni oyun: v3 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 3 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
+  check('Yeni oyun: v4 durumu, başlangıç bütçesi, boş oda, normal zorluk', s.version === 4 && s.money === 14000 && s.objects === 0 && s.speed === 0 && s.difficulty === 'normal' && s.stage === 0, JSON.stringify(s));
   const look = await G(page, () => ({ theme: document.documentElement.dataset.theme, scheme: getComputedStyle(document.documentElement).colorScheme, body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.querySelector('.topbar, header') ?? document.body).backgroundColor, scene: window.__servercore.scene().scene.background.getHex() }));
   check('Varsayılan arayüz tam siyahtır: sayfa zemini ve 3D sahnenin zemini siyah', look.theme === 'siyah' && look.scheme === 'dark' && look.body === 'rgb(0, 0, 0)' && look.scene === 0, JSON.stringify(look));
   check('Eğitim 6 adımlı', (await G(page, () => document.querySelectorAll('.tutorial li, .tutorial-steps li, .tutorial [data-step]').length)) === 6 || /1\s*\/\s*6/.test(await txt(page, '.tutorial')), await txt(page, '.tutorial'));
@@ -221,7 +221,7 @@ try {
   n0 = (await st(page)).objects;
   await page.evaluate(() => window.__servercore.scene().setCamera({ x: 6, y: 13, z: 14 }, { x: 5, y: 0, z: 0.5 }));
   await page.waitForTimeout(300);
-  await place(page, 'rack_s', 16, 3);
+  await place(page, 'rack_s', 20, 3);
   check('Kilitli ikinci salona nesne konamaz; nasıl açılacağı söylenir', (await st(page)).objects === n0 && /İkinci sunucu salonu henüz açılmadı/.test(await toasts(page)), await toasts(page));
   await page.keyboard.press('Escape');
   await page.keyboard.press('t');
@@ -230,9 +230,9 @@ try {
   await page.click('[data-unlock="sunucu2"]');
   check('İkinci salon satın alındı', (await G(page, () => window.__servercore.store.state.unlocked.join())) === 'sunucu2' && Math.abs(mUnlock - (await st(page)).money - 18000) < 1e-6 && !(await has(page, '[data-unlock="sunucu2"]')));
   await closeModal(page);
-  await place(page, 'rack_s', 16, 3);
+  await place(page, 'rack_s', 20, 3);
   const hallRack = await G(page, () => { const s = window.__servercore.store.getSnapshot(); const r = s.state.objects.at(-1); return { type: r.type, x: r.x, connected: s.snap.racks[r.id]?.connected }; });
-  check('Açılan salona raf yerleşir ve ağa bağlanır', hallRack.type === 'rack_s' && hallRack.x === 16 && hallRack.connected === true && /İkinci sunucu salonu/.test(await txt(page, '.detail .panel-sub')), JSON.stringify(hallRack));
+  check('Açılan salona raf yerleşir ve ağa bağlanır', hallRack.type === 'rack_s' && hallRack.x === 20 && hallRack.connected === true && /İkinci sunucu salonu/.test(await txt(page, '.detail .panel-sub')), JSON.stringify(hallRack));
   await shot(page, 'v2-13-ikinci-salon');
   await page.click('.detail [data-remove]');
   await page.click('.modal .btn-danger');
@@ -575,7 +575,7 @@ try {
   await page.waitForTimeout(400);
   s = await st(page);
   const v1 = JSON.parse(V1_SAVE).state;
-  check('v1 kaydı v3\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 3 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
+  check('v1 kaydı v4\'e taşınarak yüklendi: nesne, sunucu, para, sözleşme', s.version === 4 && s.objects === v1.objects.length && s.servers === v1.objects.reduce((n, o) => n + o.servers.length, 0) && Math.abs(s.money - v1.money) < 1e-6 && s.contracts === v1.contracts.length && s.legacy === true, JSON.stringify(s));
   check('Taşınan tesis hizmet vermeye devam eder', s.service === 1 && s.income > 0 && s.unconnected === 0);
   const raw = await G(page, () => JSON.parse(localStorage.getItem('servercore.save.manual')).version);
   check('Diskteki eski kayıt yükleme sırasında değiştirilmez', raw === 1, `sürüm ${raw}`);
