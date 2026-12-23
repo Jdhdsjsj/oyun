@@ -186,7 +186,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, aut
         <div className="menu-actions">
           <button type="button" className="btn btn-primary" onClick={onSave} disabled={!canSave} data-save><IconSave /> Kaydet</button>
           <button type="button" className="btn" onClick={onNewGame} data-new-game><IconPlus /> Yeni oyun</button>
-          <button type="button" className="btn" onClick={onShowTutorial}><IconHelp /> Eğitimi göster</button>
+          <button type="button" className="btn" onClick={onShowTutorial} data-show-guide><IconHelp /> Rehberi göster</button>
         </div>
         <p className="note">Oyun her gün sonunda otomatik kaydedilir. {storageLocation()}</p>
       </section>
@@ -252,7 +252,7 @@ export function MenuModal({ slots, quality, canSave, onSave, onBeforeUpdate, aut
           <div><dt><Key>G</Key> <Key>H</Key></dt><dd>Izgara / ısı haritası</dd></div>
           <div><dt><Key>C</Key> <Key>F</Key> <Key>M</Key></dt><dd>Sözleşmeler / finans / menü</dd></div>
           <div><dt><Key>T</Key> <Key>N</Key> <Key>A</Key> <Key>P</Key></dt><dd>Tesis ve ekip / ağ / araştırma / müşteri mesajları</dd></div>
-          <div><dt><Key>B</Key></dt><dd>Hedefler ve başarımlar</dd></div>
+          <div><dt><Key>B</Key> <Key>Y</Key></dt><dd>Hedefler ve başarımlar / rehber</dd></div>
           <div><dt><Key>K</Key></dt><dd>Kat değiştir (zemin kat / 1. kat)</dd></div>
           <div><dt><Key>←↑↓→</Key> <Key>Enter</Key></dt><dd>3D görünüm odaktayken kare seç, yerleştir</dd></div>
           <div><dt><Key>W A S D</Key> <Key>Q E</Key> <Key>+ −</Key></dt><dd>Kamerayı kaydır, döndür, yakınlaştır</dd></div>

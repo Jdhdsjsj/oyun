@@ -1,121 +1,117 @@
 import type { ReactElement } from 'react';
-import { OBJECTS } from '../sim/config';
 import type { Snapshot } from '../sim/engine';
 import { percent, signedMoney } from '../sim/format';
 import type { GameState } from '../sim/types';
-import type { Speed } from '../game/store';
+import { GUIDE_CHAPTERS, guideProgress, type GuideAction, type GuideStep } from '../game/guide';
+import { Modal } from './common';
 import { IconCheck } from './icons';
-import type { UiActions } from './types';
-
-export interface TutorialStep {
-  title: string;
-  body: string;
-  done: boolean;
-  action?: { label: string; run: () => void };
-}
-
-export function tutorialSteps(state: GameState, speed: Speed, selectedRackId: number | null, actions: UiActions): TutorialStep[] {
-  const racks = state.objects.filter((o) => OBJECTS[o.type].kind === 'rack');
-  const hasRack = racks.length > 0;
-  const hasServer = racks.some((r) => r.servers.length > 0);
-  const hasCooler = state.objects.some((o) => OBJECTS[o.type].kind === 'cooler');
-  const hasNet = state.objects.some((o) => OBJECTS[o.type].kind === 'switch') && (state.net.plan !== null || state.net.legacyUplink);
-  const hasSwitch = state.objects.some((o) => OBJECTS[o.type].kind === 'switch');
-  const hasContract = state.flags.everAccepted;
-  const running = state.flags.started && speed > 0;
-  const firstRack = racks[0];
-  return [
-    {
-      title: 'Bir raf yerleştir',
-      body: 'Soldan "Kompakt Raf"ı seç, zeminde yeşil görünen bir kareye tıkla. R tuşu döndürür.',
-      done: hasRack,
-      action: { label: 'Raf seç', run: () => actions.startPlacement('rack_s') },
-    },
-    {
-      title: 'Rafa sunucu ekle',
-      body: 'Rafa tıkla; sağdaki panelden hazır bir sunucu tak ya da "Parçalardan sunucu topla" ile kendin kur.',
-      done: hasServer,
-      action: firstRack && selectedRackId === null ? { label: 'Rafı seç', run: () => actions.select(firstRack.id) } : undefined,
-    },
-    {
-      title: 'Ağı kur',
-      body: hasSwitch ? 'Anahtar hazır. Şimdi Ağ penceresinden bir internet tarifesi seç; tarife olmadan müşteriye hız sunamazsın.' : 'Raflar ağa bağlanmadan iş alamaz. Bir "Ağ Anahtarı" yerleştir, sonra internet tarifesi seç.',
-      done: hasNet,
-      action: hasSwitch ? { label: 'Ağ penceresi', run: () => actions.open('network') } : { label: 'Anahtar seç', run: () => actions.startPlacement('sw_s') },
-    },
-    {
-      title: 'Soğutma kur',
-      body: 'Sunucular ısı üretir. Rafın yanına bir "Sıra Arası Soğutucu" koy; mavi halka etki alanını gösterir.',
-      done: hasCooler,
-      action: { label: 'Soğutucu seç', run: () => actions.startPlacement('cool_s') },
-    },
-    {
-      title: 'İlk sözleşmeni kabul et',
-      body: 'Sözleşmeler ekranında kapasitene sığan bir iş seç. Her iş türü farklı kaynak ister; tablo neyin eksik olduğunu gösterir.',
-      done: hasContract,
-      action: { label: 'Teklifleri aç', run: () => actions.open('contracts') },
-    },
-    {
-      title: 'Simülasyonu başlat',
-      body: 'Alttaki 1× düğmesine bas ya da Boşluk tuşunu kullan. Zaman akınca gelir ve giderler işler.',
-      done: running || (state.flags.started && hasContract && hasServer),
-      action: { label: 'Başlat', run: () => actions.setSpeed(1) },
-    },
-  ];
-}
 
 interface Props {
   state: GameState;
   snap: Snapshot;
-  steps: TutorialStep[];
+  steps: GuideStep[];
+  /** Oyuncunun "adımı geç" dediği adımlar. */
+  skipped: readonly string[];
+  onAction: (action: GuideAction) => void;
+  onSkip: (id: string) => void;
+  onOpenGuide: () => void;
   onHide: () => void;
 }
 
-export function Tutorial({ state, snap, steps, onHide }: Props): ReactElement {
-  const current = steps.findIndex((s) => !s.done);
-  const allDone = current === -1;
-  const doneCount = steps.filter((s) => s.done).length;
+/** Rehber şeridi: odanın üstünü kapatmayan ince bir şerittir, yalnızca sıradaki adımı anlatır. */
+export function Tutorial({ state, snap, steps, skipped, onAction, onSkip, onOpenGuide, onHide }: Props): ReactElement {
+  const progress = guideProgress(steps, skipped);
+  const step = progress.current;
 
-  // Eğitim, odanın üstünü kapatmayan ince bir şerittir: yalnızca sıradaki adımı anlatır.
-  if (allDone) {
+  if (!step) {
     return (
-      <section className="tutorial is-done" aria-label="Eğitim tamamlandı">
+      <section className="tutorial is-done" aria-label="Rehber tamamlandı" data-guide-done>
         <span className="tutorial-badge"><IconCheck /></span>
         <div className="tutorial-now">
-          <strong>Kurulum tamam, sistem çalışıyor</strong>
+          <strong>Rehber tamam: {progress.done}/{progress.total} adım</strong>
           <p>
             {snap.runningServers} sunucu çalışıyor · hizmet {percent(snap.service)} · tahmini günlük net {signedMoney(snap.dailyNet)} ·
             {' '}{state.contracts.length} aktif sözleşme. Bundan sonrası sende: yükü, sıcaklığı ve kasayı izle.
           </p>
         </div>
         <div className="tutorial-actions">
-          <button type="button" className="btn btn-xs btn-primary" onClick={onHide}>Eğitimi kapat</button>
+          <button type="button" className="btn btn-xs btn-ghost" onClick={onOpenGuide} data-guide-open>Tüm adımlar</button>
+          <button type="button" className="btn btn-xs btn-primary" onClick={onHide}>Rehberi kapat</button>
         </div>
       </section>
     );
   }
 
-  const step = steps[current] as TutorialStep;
+  const chapter = GUIDE_CHAPTERS[progress.chapter] ?? '';
   return (
-    <section className="tutorial" aria-label="Başlangıç eğitimi">
-      <ol className="tutorial-steps" aria-label={`Adım ${current + 1} / ${steps.length}, ${doneCount} adım tamamlandı`}>
-        {steps.map((s, i) => (
-          <li key={s.title} className={s.done ? 'is-done' : i === current ? 'is-active' : ''} title={s.title} aria-current={i === current ? 'step' : undefined}>
+    <section className="tutorial" aria-label="Rehber" data-guide-step={step.id} data-guide-chapter={progress.chapter}>
+      <ol className="tutorial-steps" aria-label={`${chapter}: adım ${progress.chapterIndex + 1} / ${progress.chapterSteps.length}; toplam ${progress.done} / ${progress.total} adım tamamlandı`}>
+        {progress.chapterSteps.map((s, i) => (
+          <li key={s.id} className={s.done ? 'is-done' : s.id === step.id ? 'is-active' : ''} title={s.title} aria-current={s.id === step.id ? 'step' : undefined}>
             <span className="tutorial-dot" aria-hidden="true">{s.done ? <IconCheck /> : i + 1}</span>
             <span className="sr-only">{s.title}{s.done ? ' (tamamlandı)' : ''}</span>
           </li>
         ))}
       </ol>
       <div className="tutorial-now">
-        <strong>{current + 1}. {step.title}</strong>
+        <span className="tutorial-chapter" data-guide-chapter-name>{chapter} · {progress.done}/{progress.total}</span>
+        <strong>{progress.chapterIndex + 1}. {step.title}</strong>
         <p>{step.body}</p>
       </div>
       <div className="tutorial-actions">
         {step.action && (
-          <button type="button" className="btn btn-xs btn-primary" onClick={step.action.run} data-tutorial-action>{step.action.label}</button>
+          <button type="button" className="btn btn-xs btn-primary" onClick={() => onAction(step.action as GuideAction)} data-tutorial-action>{step.action.label}</button>
         )}
-        <button type="button" className="btn btn-xs btn-ghost" onClick={onHide} data-tutorial-skip>Eğitimi atla</button>
+        <button type="button" className="btn btn-xs btn-ghost" onClick={() => onSkip(step.id)} data-guide-skip title="Bu adımı şimdilik geç; Rehber penceresinden yine görebilirsin">Adımı geç</button>
+        <button type="button" className="btn btn-xs btn-ghost" onClick={onOpenGuide} data-guide-open title="Bütün adımları göster (Y)">Tüm adımlar</button>
+        <button type="button" className="btn btn-xs btn-ghost" onClick={onHide} data-tutorial-skip>Gizle</button>
       </div>
     </section>
+  );
+}
+
+interface GuideModalProps {
+  steps: GuideStep[];
+  skipped: readonly string[];
+  onAction: (action: GuideAction) => void;
+  onClose: () => void;
+}
+
+/** Rehber penceresi: bütün bölümler ve adımlar; her adımın düğmesi ilgili yere götürür. */
+export function GuideModal({ steps, skipped, onAction, onClose }: GuideModalProps): ReactElement {
+  const progress = guideProgress(steps, skipped);
+  return (
+    <Modal title="Rehber" onClose={onClose} size="lg">
+      <p className="note">
+        Oyunun sistemleri sırayla: {progress.done}/{progress.total} adım tamamlandı. Adımlar kendi kendine işaretlenir; istediğini istediğin sırayla yapabilirsin.
+        Düğmeler seni ilgili yere götürür.
+      </p>
+      {GUIDE_CHAPTERS.map((name, chapter) => {
+        const list = steps.filter((s) => s.chapter === chapter);
+        const done = list.filter((s) => s.done).length;
+        return (
+          <section key={name} className="guide-chapter" data-guide-chapter-box={chapter}>
+            <h3 className="sub">{chapter + 1}. {name} <span className="count">{done}/{list.length}</span></h3>
+            <ol className="guide-list">
+              {list.map((s) => {
+                const status = s.done ? 'done' : s.id === progress.current?.id ? 'now' : 'next';
+                return (
+                  <li key={s.id} className={`guide-item is-${status}`} data-guide-item={s.id} data-guide-status={status}>
+                    <span className="stage-mark" aria-hidden="true">{s.done ? <IconCheck /> : '•'}</span>
+                    <div className="guide-body">
+                      <strong>{s.title}{s.done ? '' : skipped.includes(s.id) ? ' (geçildi)' : ''}</strong>
+                      <span>{s.body}</span>
+                    </div>
+                    {!s.done && s.action && (
+                      <button type="button" className="btn btn-xs" data-guide-go={s.id} onClick={() => { onClose(); onAction(s.action as GuideAction); }}>{s.action.label}</button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+    </Modal>
   );
 }

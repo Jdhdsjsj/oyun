@@ -24,7 +24,7 @@ import { parseSave, serializeSave } from './sim/save';
 import { HEAT_STOPS, TEMP_BAND_LABEL } from './sim/thermal';
 import type { ActionResult, DayReport, GameState, PlacedObject, Rot, Severity } from './sim/types';
 import { GameStore, type Speed } from './game/store';
-import { ALL_SLOTS, chooseSaveSlot, deleteSlot, isManualSlot, readPrefs, readSlot, SLOT_LABEL, writePrefs, writeSlot, type Slot, type ThemeId } from './game/storage';
+import { ALL_SLOTS, chooseSaveSlot, deleteSlot, isManualSlot, readPrefs, readSlot, recordScenario, SLOT_LABEL, writePrefs, writeSlot, type Slot, type ThemeId } from './game/storage';
 import type { Quality, SceneView } from './three/SceneView';
 import { BottomBar } from './ui/BottomBar';
 import { BuildPanel, objectFacts } from './ui/BuildPanel';
@@ -35,7 +35,8 @@ import { FinanceModal } from './ui/FinanceModal';
 import { IconCheck, IconClose, IconRotate, IconWarn } from './ui/icons';
 import { LogModal, MenuModal, SlotList, type SlotInfo } from './ui/MenuModal';
 import { TopBar } from './ui/TopBar';
-import { Tutorial, tutorialSteps } from './ui/Tutorial';
+import { GuideModal, Tutorial } from './ui/Tutorial';
+import { guideSteps, type GuideAction } from './game/guide';
 import type { ModalKind, Placement, UiActions } from './ui/types';
 import { Viewport } from './ui/Viewport';
 
@@ -100,6 +101,11 @@ export function App(): ReactElement {
   const [heat, setHeat] = useState(prefs.heat);
   const [quality, setQuality] = useState<Quality>(prefs.quality);
   const [tutorialHidden, setTutorialHidden] = useState(prefs.tutorialHidden);
+  const [guideSkipped, setGuideSkipped] = useState<string[]>(prefs.guideSkipped);
+  const [scenarioBest, setScenarioBest] = useState<Record<string, number>>(prefs.scenarioBest);
+  const [music, setMusic] = useState(prefs.music);
+  const [musicVolume, setMusicVolume] = useState(prefs.musicVolume);
+  const [soundVolume, setSoundVolume] = useState(prefs.soundVolume);
   const [theme, setTheme] = useState<ThemeId>(prefs.theme);
   const [modal, setModal] = useState<ModalKind>(null);
   const [financeDay, setFinanceDay] = useState<number | null>(null);
@@ -174,7 +180,10 @@ export function App(): ReactElement {
         const next = CAREER_STAGES[e.index + 1];
         if (!e.final) pushToast('success', `Hedef tamamlandı: ${e.title}.${next ? ` Sıradaki hedef: ${next.title} (${stageBrief(next)}).` : ' Bütün hedefler tamam.'}`);
       } else if (e.kind === 'achievement') pushToast('success', `Başarım kazanıldı: ${e.title}.`);
-      else if (e.kind === 'scenario') setDialog({ kind: 'scenario', title: e.title, result: e.result, day: e.day });
+      else if (e.kind === 'scenario') {
+        setDialog({ kind: 'scenario', title: e.title, result: e.result, day: e.day });
+        if (e.result === 'kazanildi') setScenarioBest((best: Record<string, number>) => recordScenario(best, e.id, e.day));
+      }
       else if (e.kind === 'bankrupt') setDialog({ kind: 'bankrupt' });
       else if (e.kind === 'dayEnd') {
         setDayCard(e.report);
@@ -194,7 +203,9 @@ export function App(): ReactElement {
     return () => window.clearTimeout(t);
   }, [dayCard]);
 
-  useEffect(() => { writePrefs({ grid, heat, quality, tutorialHidden, theme, sound, autoUpdate }); }, [grid, heat, quality, tutorialHidden, theme, sound, autoUpdate]);
+  useEffect(() => {
+    writePrefs({ grid, heat, quality, tutorialHidden, theme, sound, autoUpdate, music, musicVolume, soundVolume, guideSkipped, scenarioBest });
+  }, [grid, heat, quality, tutorialHidden, theme, sound, autoUpdate, music, musicVolume, soundVolume, guideSkipped, scenarioBest]);
 
   // Arayüz teması kök öğeye yazılır; stil dosyası renkleri buna göre seçer.
   useEffect(() => {
@@ -429,6 +440,7 @@ export function App(): ReactElement {
     setModal(null);
     setDialog(null);
     setTutorialHidden(false);
+    setGuideSkipped([]);
     sceneRef.current?.resetCamera();
   }, [store, newMode, newDifficulty, newName, newScenario]);
 
@@ -520,6 +532,7 @@ export function App(): ReactElement {
         case 'a': actions.open('research'); break;
         case 'p': actions.open('inbox'); break;
         case 'b': actions.open('progress'); break;
+        case 'y': actions.open('guide'); break;
         case 'k': cycleFloor(); break;
         case 'Delete':
         case 'Backspace':
@@ -538,7 +551,18 @@ export function App(): ReactElement {
   const selected: PlacedObject | null = state.objects.find((o) => o.id === selectedId) ?? null;
   const selectedRackId = selected && OBJECTS[selected.type].kind === 'rack' ? selected.id : null;
   const hovered = hoverId !== null && hoverId !== selectedId ? state.objects.find((o) => o.id === hoverId) : undefined;
-  const steps = tutorialSteps(state, speed, selectedRackId, actions);
+  const steps = guideSteps(state, { speed, selectedRackId, floor, nominalCpu: snap.nominal.cpu });
+  const runGuideAction = (action: GuideAction): void => {
+    if (action.kind === 'place') {
+      // Nesnenin kurulabildiği oda zemin kattadır; rehber oyuncuyu oraya götürür.
+      if (floor !== 0) changeFloor(0);
+      actions.startPlacement(action.type);
+    } else if (action.kind === 'open') actions.open(action.modal);
+    else if (action.kind === 'select') actions.select(action.id);
+    else if (action.kind === 'builder') { actions.select(action.rackId); setBuilderInit(null); setModal('builder'); }
+    else if (action.kind === 'floor') changeFloor(action.floor);
+    else actions.setSpeed(1);
+  };
   const removing = dialog?.kind === 'remove' ? state.objects.find((o) => o.id === dialog.id) : undefined;
   const placingDef = placement ? OBJECTS[placement.type] : null;
   // Bu oyunun elle kaydı (varsa) ve üzerine yazılması / silinmesi istenen yuva.
@@ -569,7 +593,11 @@ export function App(): ReactElement {
       >
         <div className="overlay overlay-tl">
           {!tutorialHidden && (
-            <Tutorial state={state} snap={snap} steps={steps} onHide={() => setTutorialHidden(true)} />
+            <Tutorial
+              state={state} snap={snap} steps={steps} skipped={guideSkipped} onAction={runGuideAction}
+              onSkip={(id) => setGuideSkipped((list: string[]) => (list.includes(id) ? list : [...list, id]))}
+              onOpenGuide={() => actions.open('guide')} onHide={() => setTutorialHidden(true)}
+            />
           )}
         </div>
 
@@ -683,6 +711,7 @@ export function App(): ReactElement {
       {modal === 'research' && <ResearchModal state={state} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'inbox' && <InboxModal state={state} actions={actions} onClose={() => setModal(null)} />}
       {modal === 'progress' && <ProgressModal state={state} snap={snap} onClose={() => setModal(null)} />}
+      {modal === 'guide' && <GuideModal steps={steps} skipped={guideSkipped} onAction={runGuideAction} onClose={() => setModal(null)} />}
 
       {dialog?.kind === 'start' && (
         <Modal
@@ -721,7 +750,7 @@ export function App(): ReactElement {
             <label htmlFor="new-scenario">Senaryo</label>
             <select id="new-scenario" data-scenario-select value={newScenario} onChange={(e) => setNewScenario(e.target.value)}>
               <option value="">Senaryo yok: olağan oyun</option>
-              {SCENARIOS.map((sc) => <option key={sc.id} value={sc.id}>{sc.title} ({sc.days} gün)</option>)}
+              {SCENARIOS.map((sc) => <option key={sc.id} value={sc.id}>{scenarioBest[sc.id] !== undefined ? '✓ ' : ''}{sc.title} ({sc.days} gün)</option>)}
             </select>
           </div>
           {pickedScenario ? (
@@ -730,6 +759,9 @@ export function App(): ReactElement {
               <span className="plan-meta">Hedef: {stageBrief(pickedScenario.goals)} · süre {pickedScenario.days} gün · başlangıç {money(pickedScenario.startMoney)}</span>
               <span className="plan-meta">İpucu: {pickedScenario.tip}</span>
               <span className="plan-meta">Senaryoda mod ve zorluk senaryodan gelir.</span>
+              {scenarioBest[pickedScenario.id] !== undefined && (
+                <span className="plan-meta" data-scenario-best>Daha önce tamamladın: en iyi sonucun {scenarioBest[pickedScenario.id]}. gün.</span>
+              )}
             </div>
           ) : (
             <>

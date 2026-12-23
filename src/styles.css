@@ -912,3 +912,20 @@ ul.plain:has(> .line), .incident-list { padding-left: 0; list-style: none; }
   .rank-row { grid-template-columns: 22px 10px minmax(0, 1fr) auto; }
   .rank-row .rank-num { display: none; }
 }
+
+/* Rehber */
+.tutorial-chapter { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--turq); }
+.tutorial-actions { flex-wrap: wrap; justify-content: flex-end; }
+.guide-chapter { margin: 0 0 12px; }
+.guide-list { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; }
+.guide-item { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-inset); }
+.guide-item.is-now { border-color: var(--turq); background: color-mix(in srgb, var(--turq) 8%, var(--bg-inset)); }
+.guide-item.is-done { border-color: color-mix(in srgb, var(--green) 45%, var(--line-2)); }
+.guide-item.is-done .stage-mark { border-color: var(--green); color: var(--green); }
+.guide-item.is-now .stage-mark { border-color: var(--turq); color: var(--turq); }
+.guide-body { display: grid; gap: 2px; min-width: 0; }
+.guide-body span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+@media (max-width: 720px) {
+  .guide-item { grid-template-columns: 22px minmax(0, 1fr); }
+  .guide-item .btn { grid-column: 2; justify-self: start; }
+}

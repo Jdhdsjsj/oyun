@@ -151,19 +151,59 @@ export interface Prefs {
   sound: boolean;
   /** Masaüstü sürümünde yeni sürümü kendiliğinden indir ve kur. */
   autoUpdate: boolean;
+  /** Arka plan müziği ve ses düzeyleri (0–1). */
+  music: boolean;
+  musicVolume: number;
+  soundVolume: number;
+  /** Rehberde "adımı geç" denen adımların kimlikleri. */
+  guideSkipped: string[];
+  /** Tamamlanan senaryolar: kimlik → en erken tamamlanan gün. */
+  scenarioBest: Record<string, number>;
 }
 
 /** Varsayılan tema değiştiğinde artar: daha eski bir tercih bir kereliğine yeni varsayılana geçer. */
 const THEME_REV = 2;
 
-export const DEFAULT_PREFS: Prefs = { grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'siyah', sound: true, autoUpdate: true };
+export const DEFAULT_PREFS: Prefs = {
+  grid: true, heat: false, quality: 'auto', tutorialHidden: false, theme: 'siyah', sound: true, autoUpdate: true,
+  music: true, musicVolume: 0.5, soundVolume: 0.8, guideSkipped: [], scenarioBest: {},
+};
+
+function level(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+}
+
+function readSkipped(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value as unknown[]) if (typeof item === 'string' && item.length <= 40 && !out.includes(item) && out.length < 60) out.push(item);
+  return out;
+}
+
+function readBest(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value !== 'object' || value === null) return out;
+  for (const [id, day] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof day === 'number' && Number.isFinite(day) && day >= 1 && id.length <= 40) out[id] = Math.round(day);
+  }
+  return out;
+}
+
+/** Senaryonun tamamlandığı günü kaydeder; daha erken bir sonuç varsa o kalır. Girdiyi değiştirmez. */
+export function recordScenario(best: Readonly<Record<string, number>>, id: string, day: number): Record<string, number> {
+  const out = { ...best };
+  if (typeof day !== 'number' || !Number.isFinite(day) || day < 1) return out;
+  const previous = out[id];
+  if (previous === undefined || day < previous) out[id] = Math.round(day);
+  return out;
+}
 
 export function readPrefs(): Prefs {
   try {
     const raw = storage()?.getItem(PREFS_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
+    if (!raw) return { ...DEFAULT_PREFS, guideSkipped: [], scenarioBest: {} };
     const p = JSON.parse(raw) as (Partial<Prefs> & { themeRev?: unknown }) | null;
-    if (!p || typeof p !== 'object') return { ...DEFAULT_PREFS };
+    if (!p || typeof p !== 'object') return { ...DEFAULT_PREFS, guideSkipped: [], scenarioBest: {} };
     return {
       grid: typeof p.grid === 'boolean' ? p.grid : DEFAULT_PREFS.grid,
       heat: typeof p.heat === 'boolean' ? p.heat : DEFAULT_PREFS.heat,
@@ -172,9 +212,14 @@ export function readPrefs(): Prefs {
       theme: p.themeRev === THEME_REV && THEMES.some((t) => t.id === p.theme) ? (p.theme as ThemeId) : DEFAULT_PREFS.theme,
       sound: p.sound !== false,
       autoUpdate: p.autoUpdate !== false,
+      music: p.music !== false,
+      musicVolume: level(p.musicVolume, DEFAULT_PREFS.musicVolume),
+      soundVolume: level(p.soundVolume, DEFAULT_PREFS.soundVolume),
+      guideSkipped: readSkipped(p.guideSkipped),
+      scenarioBest: readBest(p.scenarioBest),
     };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, guideSkipped: [], scenarioBest: {} };
   }
 }
 
