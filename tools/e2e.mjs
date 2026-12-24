@@ -897,55 +897,55 @@ try {
   await place(page, 'rack_l', 3, 3);
   await page.click('.detail [data-open="builder"]');
   await page.waitForSelector('.builder');
-  const boards = await G(page, () => Array.from(document.querySelectorAll('#f-Anakart option')).map((o) => `${o.value}:${/(\d) işlemci yuvası/.exec(o.textContent)?.[1]}`).join(' '));
-  check('Dokuz anakart: dördü tek, dördü çift, biri dört işlemci yuvalı; yuva sayısı adında yazar', boards === 'b_am4:1 b_am5:1 b_in4:1 b_in5:1 b_am4d:2 b_am5d:2 b_in4d:2 b_in5d:2 b_in5q:4', boards);
-  const plusCpu = '[data-cpu-sockets] .count button[aria-label="Adet artır"]';
-  check('Tek yuvalı anakartta işlemci sayısı artırılamaz; nedeni yazar', (await G(page, (sel) => document.querySelector(sel).disabled, plusCpu)) && /tek işlemci yuvası/.test(await txt(page, '[data-cpu-hint]')), await txt(page, '[data-cpu-hint]'));
+  const mcBoards = await G(page, () => Array.from(document.querySelectorAll('#f-Anakart option')).map((o) => `${o.value}:${/(\d) işlemci yuvası/.exec(o.textContent)?.[1]}`).join(' '));
+  check('Dokuz anakart: dördü tek, dördü çift, biri dört işlemci yuvalı; yuva sayısı adında yazar', mcBoards === 'b_am4:1 b_am5:1 b_in4:1 b_in5:1 b_am4d:2 b_am5d:2 b_in4d:2 b_in5d:2 b_in5q:4', mcBoards);
+  const mcPlus = '[data-cpu-sockets] .count button[aria-label="Adet artır"]';
+  check('Tek yuvalı anakartta işlemci sayısı artırılamaz; nedeni yazar', (await G(page, (sel) => document.querySelector(sel).disabled, mcPlus)) && /tek işlemci yuvası/.test(await txt(page, '[data-cpu-hint]')), await txt(page, '[data-cpu-hint]'));
   await page.selectOption('#f-Kasa', 'c2u');
   await page.selectOption('#f-Anakart', 'b_am5d');
   await page.selectOption('#f-İşlemci', 'cpu_am32');
   await page.selectOption('#f-Bellek', 'ram5_32');
   if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
-  const oneCpu = await G(page, () => ({ cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent, price: document.querySelector('[data-build-price]').textContent }));
-  await page.click(plusCpu);
+  const mcOne = await G(page, () => ({ cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent, price: document.querySelector('[data-build-price]').textContent }));
+  await page.click(mcPlus);
   if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
   await page.waitForTimeout(200);
-  const twoCpu = await G(page, (sel) => ({
+  const mcTwo = await G(page, (sel) => ({
     cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent, price: document.querySelector('[data-build-price]').textContent,
     ok: document.querySelector('[data-build-ok]').getAttribute('data-build-ok'), maxed: document.querySelector(sel).disabled, hint: !!document.querySelector('[data-cpu-hint]'),
-  }), plusCpu);
-  check('Çift işlemcili anakartta ikinci işlemci çekirdeği ikiye katlar; üçüncüsü eklenemez', /32 çekirdek/.test(oneCpu.cores) && /64 çekirdek/.test(twoCpu.cores) && twoCpu.price !== oneCpu.price && twoCpu.ok === '1' && twoCpu.maxed && !twoCpu.hint, JSON.stringify({ oneCpu, twoCpu }));
+  }), mcPlus);
+  check('Çift işlemcili anakartta ikinci işlemci çekirdeği ikiye katlar; üçüncüsü eklenemez', /32 çekirdek/.test(mcOne.cores) && /64 çekirdek/.test(mcTwo.cores) && mcTwo.price !== mcOne.price && mcTwo.ok === '1' && mcTwo.maxed && !mcTwo.hint, JSON.stringify({ mcOne, mcTwo }));
   await assemble(page);
-  let sock = await G(page, () => ({ cpus: window.__assembly.info().cpus, label: document.querySelector('[data-step="mount-cpu"]').textContent.trim() }));
-  check('3D kasada iki işlemci görünür; montaj adımı sayıyı söyler', sock.cpus.join() === '2,2' && sock.label === 'İşlemciler (2)', JSON.stringify(sock));
+  let mcSock = await G(page, () => ({ cpus: window.__assembly.info().cpus, label: document.querySelector('[data-step="mount-cpu"]').textContent.trim() }));
+  check('3D kasada iki işlemci görünür; montaj adımı sayıyı söyler', mcSock.cpus.join() === '2,2' && mcSock.label === 'İşlemciler (2)', JSON.stringify(mcSock));
   await page.locator('.builder canvas').scrollIntoViewIfNeeded();
   await shot(page, 'v4-07-cift-islemci');
   await page.selectOption('#f-Anakart', 'b_in5q');
   await page.selectOption('#f-İşlemci', 'cpu_in24');
-  for (let i = 0; i < 2; i++) await page.click(plusCpu);
+  for (let i = 0; i < 2; i++) await page.click(mcPlus);
   if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
   await page.waitForTimeout(300);
-  sock = await G(page, () => ({ cpus: window.__assembly.info().cpus, ram: window.__assembly.info().ram, cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent, ok: document.querySelector('[data-build-ok]').getAttribute('data-build-ok') }));
-  check('Dört işlemcili anakart: dört işlemci, 96 çekirdek, 32 bellek yuvası', sock.cpus.join() === '4,4' && /96 çekirdek/.test(sock.cores) && sock.ram[1] === 32 && sock.ok === '1', JSON.stringify(sock));
+  mcSock = await G(page, () => ({ cpus: window.__assembly.info().cpus, ram: window.__assembly.info().ram, cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent, ok: document.querySelector('[data-build-ok]').getAttribute('data-build-ok') }));
+  check('Dört işlemcili anakart: dört işlemci, 96 çekirdek, 32 bellek yuvası', mcSock.cpus.join() === '4,4' && /96 çekirdek/.test(mcSock.cores) && mcSock.ram[1] === 32 && mcSock.ok === '1', JSON.stringify(mcSock));
   await page.selectOption('#f-Kasa', 'c1u');
   check('Dört işlemcili anakart 1U kasaya sığmaz; nedeni yazar', /2U/.test(await txt(page, '.issues')) && (await G(page, () => document.querySelector('[data-build-ok]').getAttribute('data-build-ok'))) === '0', await txt(page, '.issues'));
   await page.selectOption('#f-Kasa', 'c2u');
   await page.selectOption('#f-Anakart', 'b_in5');
   await page.waitForTimeout(200);
-  sock = await G(page, () => ({ cpus: window.__assembly.info().cpus, cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent }));
-  check('Tek yuvalı anakarta dönülünce işlemci sayısı bire iner', sock.cpus.join() === '1,1' && /24 çekirdek/.test(sock.cores), JSON.stringify(sock));
+  mcSock = await G(page, () => ({ cpus: window.__assembly.info().cpus, cores: Array.from(document.querySelectorAll('.builder .row')).find((r) => /İşlem/.test(r.textContent))?.textContent }));
+  check('Tek yuvalı anakarta dönülünce işlemci sayısı bire iner', mcSock.cpus.join() === '1,1' && /24 çekirdek/.test(mcSock.cores), JSON.stringify(mcSock));
   // Çift işlemcili sunucuyu rafa tak: kapasiteye ve kasaya yansır.
   await page.selectOption('#f-Anakart', 'b_in5d');
-  await page.click(plusCpu);
+  await page.click(mcPlus);
   if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
   await assemble(page);
-  const before = await st(page);
-  const cost = await txt(page, '[data-build-price]');
+  const mcBefore = await st(page);
+  const mcCost = await txt(page, '[data-build-price]');
   await page.click('[data-action="install-build"]');
   await page.waitForTimeout(300);
   s = await st(page);
-  const built = await G(page, () => { const sv = window.__servercore.store.getSnapshot().state.objects.flatMap((o) => o.servers).at(-1); return { cpu: sv.spec.cpu, count: sv.spec.build.cpuCount, price: sv.spec.price }; });
-  check('Çift işlemcili sunucu rafa takılır: 48 çekirdek, ücreti kasadan düşer', s.servers === 1 && built.cpu === 48 && built.count === 2 && before.money - s.money === built.price && !(await has(page, '.builder')), JSON.stringify({ built, cost, paid: before.money - s.money }));
+  const mcBuilt = await G(page, () => { const sv = window.__servercore.store.getSnapshot().state.objects.flatMap((o) => o.servers).at(-1); return { cpu: sv.spec.cpu, count: sv.spec.build.cpuCount, price: sv.spec.price }; });
+  check('Çift işlemcili sunucu rafa takılır: 48 çekirdek, ücreti kasadan düşer', s.servers === 1 && mcBuilt.cpu === 48 && mcBuilt.count === 2 && mcBefore.money - s.money === mcBuilt.price && !(await has(page, '.builder')), JSON.stringify({ mcBuilt, mcCost, paid: mcBefore.money - s.money }));
   await page.context().close();
 
   // ============================================================ K) Çözünürlükler

@@ -103,10 +103,27 @@ jobs:
           # Kurulum dosyasını sessizce çalıştırır (sessiz kipte oyun kendiliğinden açılmaz),
           # masaüstüne kısayol geldiğini doğrular ve kısayolun gösterdiği EXE'nin yolunu döndürür.
           function Install-Game([string]$Label) {
-            $p = Start-Process -FilePath $env:SERVERCORE_SETUP -ArgumentList '/S' -PassThru
-            $null = $p.Handle
-            if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "${Label}: kurulum 240 saniyede bitmedi." }
-            if ($p.ExitCode -ne 0) { throw "${Label}: kurulum $($p.ExitCode) koduyla bitti." }
+            # Önceki denemeden kalan oyun süreci tamamen kapanmadan kurulum başlatılmaz: kurulum dosyası açık oyunu
+            # kapatmaya çalışırken iki kez (on iki derlemede) 0xC0000005 ile çöktü. Bekleme bu yarışı önler.
+            $deadline = (Get-Date).AddSeconds(30)
+            while ((Get-Process -Name 'SERVERCORE' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+            $left = @(Get-Process -Name 'SERVERCORE' -ErrorAction SilentlyContinue).Count
+            if ($left -gt 0) { "- BİLGİ: ${Label}: kurulum başlarken $left oyun süreci hâlâ açıktı." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append | Out-Host }
+            $attempt = 0
+            while ($true) {
+              $attempt++
+              $p = Start-Process -FilePath $env:SERVERCORE_SETUP -ArgumentList '/S' -PassThru
+              $null = $p.Handle
+              if (-not $p.WaitForExit(240000)) { $p.Kill(); throw "${Label}: kurulum 240 saniyede bitmedi." }
+              if ($p.ExitCode -eq 0) { break }
+              # Erişim ihlaliyle çöken kurulum bir kez yeniden denenir; çöküş özetten gizlenmez.
+              if ($p.ExitCode -eq -1073741819 -and $attempt -lt 2) {
+                "- UYARI: ${Label}: kurulum dosyası ilk denemede çöktü (0xC0000005); yeniden deneniyor." | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append | Out-Host
+                Start-Sleep -Seconds 5
+                continue
+              }
+              throw "${Label}: kurulum $($p.ExitCode) koduyla bitti."
+            }
             $deadline = (Get-Date).AddSeconds(60)
             while (-not (Test-Path $desktopLink) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
             if (-not (Test-Path $desktopLink)) {
