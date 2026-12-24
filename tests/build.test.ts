@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  assemblyIssues, CABLE_IDS, CABLE_LABEL, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, LEGACY_SPECS, PSU_HEADROOM, requiredCables, suggestPsu, syncAssembly,
-  toggleCable, toggleMount,
+  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, LEGACY_SPECS, mountLabel, PSU_HEADROOM, requiredCables,
+  specFromTemplate, suggestPsu, syncAssembly, toggleCable, toggleMount, withBoard, withCpuCount,
 } from '../src/sim/build';
+import { parseSave, serializeSave } from '../src/sim/save';
 import { BOARDS, CATALOG_DISCLAIMER, CHASSIS, CPUS, DRIVES, GPUS, partName, PREBUILT, PSUS, RAMS, type BuildParts } from '../src/sim/catalog';
 import { deleteTemplate, fillRack, installBuild, installTemplate, placeObject, saveTemplate, templateSpec } from '../src/sim/actions';
 import { computeSnapshot, createNewGame } from '../src/sim/engine';
@@ -159,17 +160,18 @@ test('her kasa, işlemci ve hızlandırıcı bileşimi için yeten bir güç kay
   let checked = 0;
   for (const chassis of CHASSIS) {
     for (const board of BOARDS) {
+      if (chassis.slots < (board.minSlots ?? 1)) continue;
       const ram = RAMS.filter((r) => r.type === board.ramType).at(-1)!;
       for (const cpu of CPUS.filter((c) => c.socket === board.socket)) {
         for (const gpu of [null, ...GPUS]) {
           if (gpu && chassis.gpuBays === 0) continue;
           // En ağır kurulum: tüm bellek, disk ve hızlandırıcı yuvaları dolu.
           const parts = {
-            chassis: chassis.id, board: board.id, cpu: cpu.id, ram: ram.id, ramCount: board.ramSlots, drive: DRIVES.at(-1)!.id, driveCount: chassis.driveBays,
+            chassis: chassis.id, board: board.id, cpu: cpu.id, cpuCount: board.cpuSockets, ram: ram.id, ramCount: board.ramSlots, drive: DRIVES.at(-1)!.id, driveCount: chassis.driveBays,
             gpu: gpu ? gpu.id : null, gpuCount: gpu ? chassis.gpuBays : 0, cooling: 'cool_liq',
           };
           const enough = PSUS.filter((psu) => evaluateBuild({ ...parts, psu: psu.id }, 'deneme').ok);
-          const what = `${chassis.id} + ${cpu.id} + ${parts.gpuCount} × ${gpu?.id ?? 'hızlandırıcı yok'}`;
+          const what = `${chassis.id} + ${board.id} + ${parts.cpuCount} × ${cpu.id} + ${parts.gpuCount} × ${gpu?.id ?? 'hızlandırıcı yok'}`;
           assert.ok(enough.length > 0, `${what}: hiçbir güç kaynağı yetmiyor`);
           assert.ok(enough.some((psu) => psu.redundant), `${what}: yeten yedekli güç kaynağı yok`);
           checked++;
@@ -295,4 +297,186 @@ test('işlemci çeşitliliği: iki platformda da geniş seçenek; ucuz-tüketen 
   }
   // Eski kayıtların ve hazır sunucuların kullandığı işlemciler yerinde.
   for (const id of ['cpu_am8', 'cpu_am24', 'cpu_am64', 'cpu_in8', 'cpu_in20', 'cpu_in56']) assert.ok(CPUS.some((c) => c.id === id), id);
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// Çok işlemcili anakartlar
+// ---------------------------------------------------------------------------------------------
+
+const dual = (): BuildParts => ({ chassis: 'c2u', board: 'b_am5d', cpu: 'cpu_am24', cpuCount: 2, ram: 'ram5_32', ramCount: 4, drive: 'ssd4', driveCount: 2, gpu: null, gpuCount: 0, psu: 'psu12', cooling: null });
+
+test('çok işlemcili anakartlar: iki platformda çift yuvalı, Intel platformunda dört yuvalı model var; eski anakartlar tek yuvalı kalır', () => {
+  for (const id of ['b_am4', 'b_am5', 'b_in4', 'b_in5']) assert.equal(BOARDS.find((b) => b.id === id)!.cpuSockets, 1, id);
+  assert.deepEqual(BOARDS.slice(0, 4).map((b) => b.id), ['b_am4', 'b_am5', 'b_in4', 'b_in5'], 'eski anakartların sırası ve kimliği değişmez');
+  assert.deepEqual(BOARDS.slice(0, 4).map((b) => b.price), [180, 380, 170, 400]);
+  for (const socket of ['AM', 'IN'] as const) {
+    for (const ramType of ['DDR4', 'DDR5'] as const) {
+      const two = BOARDS.find((b) => b.socket === socket && b.ramType === ramType && b.cpuSockets === 2);
+      const one = BOARDS.find((b) => b.socket === socket && b.ramType === ramType && b.cpuSockets === 1)!;
+      assert.ok(two, `${socket} ${ramType}: çift işlemcili anakart`);
+      assert.ok(two.price > one.price * 1.8, 'çift yuvalı anakart tek yuvalının iki katından pahalıdır');
+      assert.ok(two.ramSlots > one.ramSlots, 'daha çok bellek yuvası');
+    }
+  }
+  const quad = BOARDS.filter((b) => b.cpuSockets === 4);
+  assert.ok(quad.length >= 1);
+  assert.ok(quad.every((b) => b.socket === 'IN'), 'dört yuvalı anakart yalnızca Intel platformunda');
+  assert.ok(quad.every((b) => (b.minSlots ?? 1) >= 2), 'dört yuvalı anakart ince kasaya sığmaz');
+  assert.equal(new Set(BOARDS.map((b) => b.id)).size, BOARDS.length);
+  for (const b of BOARDS) {
+    assert.ok([1, 2, 4].includes(b.cpuSockets), b.id);
+    assert.ok(b.cpuSockets === 1 || /çift|dört/i.test(b.name.real), `${b.id}: adı yuva sayısını söyler (${b.name.real})`);
+  }
+  assert.ok(Math.max(...BOARDS.map((b) => b.cpuSockets)) === 4);
+});
+
+test('işlemci sayısı kapasiteyi, işlemci fiyatını ve işlemci gücünü çarpar', () => {
+  const one = evaluateBuild({ ...dual(), cpuCount: 1 }, 'Tek');
+  const two = evaluateBuild(dual(), 'Çift');
+  assert.equal(one.ok, true);
+  assert.equal(two.ok, true, JSON.stringify(two.issues));
+  assert.equal(one.spec.cpu, 24);
+  assert.equal(two.spec.cpu, 48);
+  const cpu = CPUS.find((c) => c.id === 'cpu_am24')!;
+  assert.equal(two.spec.price - one.spec.price, cpu.price);
+  assert.ok(Math.abs(two.loadKw - one.loadKw - cpu.powerKw) < 1e-9, 'ikinci işlemci kendi gücü kadar yük ekler');
+  assert.equal(two.spec.ram, one.spec.ram, 'bellek değişmez');
+  assert.equal(two.spec.build?.cpuCount, 2);
+  // Dört işlemci
+  const four = evaluateBuild({ ...dual(), board: 'b_in5q', cpu: 'cpu_in24', cpuCount: 4, psu: 'psu32' }, 'Dörtlü');
+  assert.equal(four.ok, true, JSON.stringify(four.issues));
+  assert.equal(four.spec.cpu, 4 * CPUS.find((c) => c.id === 'cpu_in24')!.cores);
+  // Çok yuvalı anakartın kendisi de biraz daha çok tüketir.
+  const single = evaluateBuild({ ...dual(), board: 'b_am5', cpuCount: 1 }, 'x');
+  assert.ok(one.loadKw > single.loadKw, 'çift yuvalı anakart tek işlemciyle de biraz daha çok çeker');
+  assert.ok(one.loadKw - single.loadKw < 0.1);
+});
+
+test('işlemci sayısı anakartın yuvalarını aşamaz; dört işlemcili anakart 1U kasaya sığmaz', () => {
+  const tooMany = evaluateBuild({ ...dual(), board: 'b_am5', cpuCount: 2 }, 'x');
+  assert.equal(tooMany.ok, false);
+  const issue = tooMany.issues.find((i) => i.part === 'cpu');
+  assert.ok(issue, 'işlemci sorunu bildirilir');
+  assert.match(issue.text, /tek işlemci yuvası/, issue.text);
+  assert.match(issue.text, /çift ya da dört işlemcili/, 'ne yapılacağını söyler');
+  const three = evaluateBuild({ ...dual(), cpuCount: 3 }, 'x');
+  assert.match(three.issues.find((i) => i.part === 'cpu')!.text, /2 işlemci yuvası var; 3/);
+  const thin = evaluateBuild({ ...dual(), chassis: 'c1u', board: 'b_in5q', cpu: 'cpu_in24', cpuCount: 2, driveCount: 1, psu: 'psu16' }, 'x');
+  assert.equal(thin.ok, false);
+  assert.match(thin.issues.find((i) => i.part === 'board')!.text, /2U/);
+  assert.equal(evaluateBuild({ ...dual(), chassis: 'c2u', board: 'b_in5q', cpu: 'cpu_in24', cpuCount: 2, psu: 'psu16' }, 'x').ok, true);
+  // Çift işlemcili anakart ince kasaya da sığar.
+  assert.equal(evaluateBuild({ ...dual(), chassis: 'c1u', driveCount: 1 }, 'x').ok, true);
+  // Geçersiz sayılar tek işlemciye çekilir.
+  for (const bad of [0, -3, Number.NaN, 1.4]) assert.equal(evaluateBuild({ ...dual(), cpuCount: bad }, 'x').spec.cpu, 24, String(bad));
+});
+
+test('işlemci sayısı yazmayan eski kurulumlar tek işlemcilidir ve özellikleri değişmez', () => {
+  const old = base();
+  assert.equal('cpuCount' in old, false);
+  const r = evaluateBuild(old, 'Eski');
+  assert.equal(r.spec.cpu, 24);
+  assert.equal('cpuCount' in r.spec.build!, false, 'tek işlemcili kurulumun kaydı eskisiyle aynı biçimdedir');
+  assert.deepEqual(evaluateBuild({ ...old, cpuCount: 1 }, 'Eski').spec, r.spec);
+  // Hazır sunucuların değerleri değişmedi.
+  const prebuilt = Object.fromEntries(PREBUILT.map((t) => [t.id, specFromTemplate(t)]));
+  assert.equal(prebuilt.eco!.cpu, 8);
+  assert.equal(prebuilt.bal!.cpu, 24);
+  assert.equal(prebuilt.perf!.cpu, 64);
+  for (const t of PREBUILT) assert.equal('cpuCount' in specFromTemplate(t).build!, false, t.id);
+});
+
+test('çok işlemcili kurulum için uygun güç kaynağı önerilir; en ağır dört işlemcili kuruluma yeten kaynak vardır', () => {
+  const one = suggestPsu({ ...dual(), cpu: 'cpu_am96', cpuCount: 1 })!;
+  const two = suggestPsu({ ...dual(), cpu: 'cpu_am96', cpuCount: 2 })!;
+  assert.ok(two.capacityKw > one.capacityKw, `${one.id} → ${two.id}`);
+  assert.equal(evaluateBuild({ ...dual(), cpu: 'cpu_am96', cpuCount: 2, psu: two.id }, 'x').ok, true);
+  const heavy: BuildParts = { chassis: 'c4u', board: 'b_in5q', cpu: 'cpu_in56', cpuCount: 4, ram: 'ram5_64', ramCount: 32, drive: 'ssd4', driveCount: 8, gpu: GPUS.at(-1)!.id, gpuCount: 4, psu: 'psu045', cooling: 'cool_liq' };
+  const psu = suggestPsu(heavy);
+  assert.ok(psu, 'en ağır kuruluma yeten güç kaynağı var');
+  assert.ok(suggestPsu(heavy, true), 'yedeklisi de var');
+  assert.equal(evaluateBuild({ ...heavy, psu: psu.id }, 'x').ok, true);
+});
+
+test('çok işlemcili sunucu rafa takılır, kapasiteye yansır ve kayıttan aynen döner', () => {
+  const { state, rackId } = withRack(500_000);
+  const built = must(installBuild(state, rackId, dual(), 'Çift İşlemcili'));
+  const server = built.objects.find((o) => o.id === rackId)!.servers[0]!;
+  assert.equal(server.spec.cpu, 48);
+  assert.equal(server.spec.build?.cpuCount, 2);
+  assert.equal(state.money - built.money, evaluateBuild(dual(), 'x').spec.price);
+  assert.equal(computeSnapshot(built).nominal.cpu, 48);
+  const loaded = parseSave(serializeSave(built));
+  assert.ok(loaded.ok);
+  const again = loaded.state.objects.find((o) => o.id === rackId)!.servers[0]!;
+  assert.deepEqual(again.spec, server.spec);
+  // Şablon olarak saklanan çift işlemcili kurulum da aynı kalır.
+  const saved = must(saveTemplate(built, 'Çiftli', dual()));
+  const reloaded = parseSave(serializeSave(saved));
+  assert.ok(reloaded.ok);
+  assert.equal(reloaded.state.templates.at(-1)!.build.cpuCount, 2);
+  // İşlemci sayısı yazmayan eski kayıt tek işlemcili okunur.
+  const raw = JSON.parse(serializeSave(built)) as { state: { objects: { id: number; servers: { spec: { build: Record<string, unknown> } }[] }[] } };
+  delete raw.state.objects.find((o) => o.id === rackId)!.servers[0]!.spec.build.cpuCount;
+  const old = parseSave(JSON.stringify(raw));
+  assert.ok(old.ok);
+  assert.equal('cpuCount' in old.state.objects.find((o) => o.id === rackId)!.servers[0]!.spec.build!, false);
+});
+
+test('anakart değişince işlemci sayısı yeni anakartın yuvalarına sığdırılır; sayı 1 ise alan yazılmaz', () => {
+  const four: BuildParts = { ...dual(), board: 'b_in5q', cpu: 'cpu_in24', cpuCount: 4 };
+  assert.equal(withBoard(four, 'b_in5d').cpuCount, 2, 'dört işlemci çift yuvalı anakartta ikiye iner');
+  const single = withBoard(four, 'b_in5');
+  assert.equal(single.board, 'b_in5');
+  assert.equal('cpuCount' in single, false, 'tek yuvalı anakartta alan kalkar');
+  assert.equal(withBoard(dual(), 'b_in5q').cpuCount, 2, 'daha çok yuvalı anakartta sayı korunur');
+  assert.equal(withBoard(dual(), 'yok').board, 'yok', 'bilinmeyen anakartta sayı tek işlemciye iner');
+  assert.equal('cpuCount' in withBoard(dual(), 'yok'), false);
+  assert.deepEqual(four, { ...dual(), board: 'b_in5q', cpu: 'cpu_in24', cpuCount: 4 }, 'girdi değişmez');
+  // İşlemci sayısını doğrudan ayarlama
+  assert.equal(withCpuCount(dual(), 1).cpuCount, undefined);
+  assert.equal(withCpuCount({ ...dual(), cpuCount: 1 }, 2).cpuCount, 2);
+  assert.equal(withCpuCount(dual(), 9).cpuCount, 2, 'anakartın yuvalarını aşmaz');
+  assert.equal(withCpuCount(dual(), 0).cpuCount, undefined, 'en az bir işlemci');
+});
+
+test('işlemci yuvasına tıklama: boş yuva işlemci ekler, dolu yuva çıkarır; son işlemci sökülür', () => {
+  const build: BuildParts = { ...dual(), cpuCount: 1 };
+  const mounted = { ...emptyAssembly(), board: true, cpu: true, psu: true, cables: ['mb', 'cpu'] as ('mb' | 'cpu')[] };
+  // Takılı değilken: tıklama işlemcileri takar (anakart yoksa nedenini söyler).
+  const blocked = clickCpuSocket(build, emptyAssembly(), 0, false);
+  assert.equal(blocked.ok, false);
+  const first = clickCpuSocket(build, { ...emptyAssembly(), board: true }, 0, false);
+  assert.ok(first.ok);
+  assert.equal(first.assembly.cpu, true);
+  assert.equal(buildCpuCount(first.build), 1);
+  // Boş ikinci yuvaya tıklama: ikinci işlemci eklenir.
+  const added = clickCpuSocket(build, mounted, 1, false);
+  assert.ok(added.ok);
+  assert.equal(added.build.cpuCount, 2);
+  assert.deepEqual(added.assembly, mounted, 'montaj değişmez');
+  // Dolu yuvaya tıklama: bir işlemci çıkar.
+  const removed = clickCpuSocket(added.build, mounted, 1, true);
+  assert.ok(removed.ok);
+  assert.equal(buildCpuCount(removed.build), 1);
+  assert.equal(removed.assembly.cpu, true);
+  // Son işlemciye tıklama: işlemci sökülür, güç kablosu ayrılır.
+  const last = clickCpuSocket(removed.build, mounted, 0, true);
+  assert.ok(last.ok);
+  assert.equal(last.assembly.cpu, false);
+  assert.deepEqual(last.assembly.cables, ['mb']);
+  assert.equal(buildCpuCount(last.build), 1);
+  // Yuvalar dolduktan sonra daha çok eklenemez.
+  const full = clickCpuSocket({ ...dual(), cpuCount: 2 }, mounted, 5, false);
+  assert.ok(full.ok);
+  assert.equal(full.build.cpuCount, 2);
+});
+
+test('montaj metni işlemci sayısını söyler', () => {
+  assert.match(assemblyIssues(dual(), { ...emptyAssembly(), board: true })[0]!.text, /İşlemciler takılı değil/);
+  assert.match(assemblyIssues({ ...dual(), cpuCount: 1 }, { ...emptyAssembly(), board: true })[0]!.text, /İşlemci takılı değil/);
+  assert.equal(mountLabel(dual(), 'cpu'), 'İşlemciler (2)');
+  assert.equal(mountLabel({ ...dual(), cpuCount: 1 }, 'cpu'), 'İşlemci');
+  assert.equal(mountLabel(dual(), 'board'), 'Anakart');
 });

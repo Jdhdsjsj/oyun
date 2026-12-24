@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CABLE_IDS, fullAssembly, requiredCables, type Assembly, type CableId } from '../sim/build';
+import { buildCpuCount, CABLE_IDS, fullAssembly, requiredCables, type Assembly, type CableId } from '../sim/build';
 import { BOARDS, CHASSIS, COOLINGS, CPUS, DRIVES, PSUS, type BuildParts } from '../sim/catalog';
 
 export type SlotKind = 'ram' | 'drive' | 'gpu' | 'board' | 'cpu' | 'psu' | 'cable';
@@ -26,6 +26,8 @@ interface Previous {
   gpu: number;
   board: boolean;
   cpu: boolean;
+  /** Bir önceki çizimde takılı işlemci sayısı (yeni eklenen işlemci yerine inerek gelir). */
+  cpus: number;
   psu: boolean;
   cables: CableId[];
 }
@@ -167,7 +169,7 @@ export class AssemblyView {
     const board = BOARDS.find((b) => b.id === build.board) ?? BOARDS[0];
     if (!chassis || !board) return;
     const prev = this.previous;
-    this.previous = { ram: build.ramCount, drive: build.driveCount, gpu: build.gpuCount, board: assembly.board, cpu: assembly.cpu, psu: assembly.psu, cables: [...assembly.cables] };
+    this.previous = { ram: build.ramCount, drive: build.driveCount, gpu: build.gpuCount, board: assembly.board, cpu: assembly.cpu, cpus: buildCpuCount(build), psu: assembly.psu, cables: [...assembly.cables] };
     const W = 4.6, D = 6.8, H = 0.42 + chassis.slots * 0.3;
     const BX = -0.45, BZ = -0.35; // Anakartın merkezi
     const metal = this.mat('metal', C.metal, { metal: 0.7, rough: 0.4 });
@@ -193,41 +195,68 @@ export class AssemblyView {
       this.slot('board', 0, false, ghost, [3.2, 0.06, 2.7], [BX, 0.09, BZ], false);
     } else {
       this.slot('board', 0, true, this.mat('pcb', C.pcb, { rough: 0.8, metal: 0.1 }), [3.2, 0.04, 2.7], [BX, 0.09, BZ], false, boardGroup);
-      this.add(this.box, this.mat('socket', C.socket, { metal: 0.8, rough: 0.3 }), [0.9, 0.05, 0.9], [BX, 0.14, BZ], boardGroup);
+      // İşlemci yuvaları: tek yuva ortada; iki yuva arka arkaya; dört yuva ikişerli iki sıra (küçültülmüş).
+      const sockets = Math.max(1, board.cpuSockets);
+      const cpuCount = Math.min(sockets, buildCpuCount(build));
+      const spots: { x: number; z: number; s: number }[] =
+        sockets === 1 ? [{ x: BX, z: BZ, s: 1 }]
+          : sockets === 2 ? [{ x: BX, z: BZ - 0.54, s: 1 }, { x: BX, z: BZ + 0.54, s: 1 }]
+            : [{ x: BX - 0.27, z: BZ - 0.5, s: 0.5 }, { x: BX + 0.27, z: BZ - 0.5, s: 0.5 }, { x: BX - 0.27, z: BZ + 0.5, s: 0.5 }, { x: BX + 0.27, z: BZ + 0.5, s: 0.5 }];
+      const socketMat = this.mat('socket', C.socket, { metal: 0.8, rough: 0.3 });
+      for (const spot of spots) this.add(this.box, socketMat, [0.9 * spot.s, 0.05, 0.9 * spot.s], [spot.x, 0.14, spot.z], boardGroup);
       if (prev && !prev.board) this.drop(boardGroup, 0);
-      // İşlemci: soket + soğutucu (hava: kanatlı blok, sıvı: pompa ve hortumlar)
+      // İşlemci: soket + soğutucu (hava: kanatlı blok, sıvı: pompa ve hortumlar). Boş yuvalar tıklanabilir.
       if (!assembly.cpu) {
-        this.slot('cpu', 0, false, ghost, [0.86, 0.12, 0.86], [BX, 0.23, BZ], false, boardGroup);
+        spots.forEach((spot, i) => this.slot('cpu', i, false, ghost, [0.86 * spot.s, 0.12, 0.86 * spot.s], [spot.x, 0.23, spot.z], false, boardGroup));
       } else {
         const cpuGroup = new THREE.Group();
         boardGroup.add(cpuGroup);
         const shroud = this.mat('shroud', C.sink, { opacity: 0.2, metal: 0.3 });
-        if (cooling && /liq/.test(cooling.id)) {
+        const liquidCooled = !!cooling && /liq/.test(cooling.id);
+        spots.forEach((spot, i) => {
+          if (i >= cpuCount) {
+            this.slot('cpu', i, false, ghost, [0.86 * spot.s, 0.12, 0.86 * spot.s], [spot.x, 0.23, spot.z], false, boardGroup);
+            return;
+          }
+          const added = !!prev && prev.board && prev.cpu && i >= prev.cpus;
+          if (liquidCooled) {
+            this.add(this.cyl, dark, [0.8 * spot.s, 0.22, 0.8 * spot.s], [spot.x, 0.28, spot.z], cpuGroup);
+            this.slot('cpu', i, true, shroud, [0.95 * spot.s, 0.3, 0.95 * spot.s], [spot.x, 0.29, spot.z], added, cpuGroup);
+          } else {
+            const sink = this.mat('sink', C.sink, { metal: 0.8, rough: 0.35 });
+            const fins = spot.s < 1 ? 5 : 7;
+            const sh = Math.min(H - 0.2, 0.26 + (cpu ? Math.min(0.5, cpu.cores / 128) : 0.1));
+            const half = 0.42 * spot.s;
+            for (let f = 0; f < fins; f++) this.add(this.box, sink, [0.07 * Math.max(0.7, spot.s), sh, 0.95 * spot.s], [spot.x - half + (f * 2 * half) / (fins - 1), 0.17 + sh / 2, spot.z], cpuGroup);
+            this.slot('cpu', i, true, shroud, [1.0 * spot.s, sh + 0.04, 1.03 * spot.s], [spot.x, 0.17 + sh / 2, spot.z], added, cpuGroup);
+          }
+        });
+        if (liquidCooled) {
+          // Sıvı soğutma: hortumlar arka duvardaki radyatöre gider.
           const liquid = this.mat('liquid', C.liquid, { emissive: 0x123a66 });
           const rh = Math.min(H - 0.12, 0.5);
-          this.add(this.cyl, dark, [0.8, 0.22, 0.8], [BX, 0.28, BZ], cpuGroup);
           this.add(this.box, liquid, [0.08, 0.08, 2.35], [BX + 0.1, 0.42, BZ - 1.475], cpuGroup);
           this.add(this.box, liquid, [0.08, 0.08, 2.35], [BX - 0.1, 0.42, BZ - 1.475], cpuGroup);
           this.add(this.box, this.mat('sink', C.sink, { metal: 0.8, rough: 0.35 }), [1.8, rh, 0.3], [0.3, 0.1 + rh / 2, -3.1], cpuGroup);
-          this.slot('cpu', 0, true, shroud, [0.95, 0.3, 0.95], [BX, 0.29, BZ], false, cpuGroup);
-        } else {
-          const sink = this.mat('sink', C.sink, { metal: 0.8, rough: 0.35 });
-          const fins = 7;
-          const sh = Math.min(H - 0.2, 0.26 + (cpu ? Math.min(0.5, cpu.cores / 128) : 0.1));
-          for (let i = 0; i < fins; i++) this.add(this.box, sink, [0.07, sh, 0.95], [BX - 0.42 + (i * 0.84) / (fins - 1), 0.17 + sh / 2, BZ], cpuGroup);
-          this.slot('cpu', 0, true, shroud, [1.0, sh + 0.04, 1.03], [BX, 0.17 + sh / 2, BZ], false, cpuGroup);
         }
         if (prev && prev.board && !prev.cpu) this.drop(cpuGroup, 0);
       }
       // Bellek yuvaları: işlemcinin iki yanında iki sıra
       const ramMat = this.mat('ram', C.ram, { emissive: 0x0f3a22 });
+      // Çok yuvalı anakartlarda yuvalar anakarttan taşmasın diye her yanda iki sıraya bölünür.
+      const perSide = Math.ceil(board.ramSlots / 2);
+      const rows = perSide > 8 ? 2 : 1;
+      const perRow = Math.ceil(perSide / rows);
+      const ramLength = rows === 1 ? 1.5 : 0.72;
       for (let i = 0; i < board.ramSlots; i++) {
         const side = i % 2 === 0 ? -1 : 1;
         const k = Math.floor(i / 2);
-        const x = BX + side * (0.62 + k * 0.13);
+        const row = Math.floor(k / perRow);
+        const x = BX + side * (0.62 + (k % perRow) * 0.13);
+        const z = rows === 1 ? BZ : BZ + (row === 0 ? -0.39 : 0.39);
         const filled = i < build.ramCount;
         const h = filled ? 0.34 : 0.07;
-        this.slot('ram', i, filled, filled ? ramMat : empty, [0.07, h, 1.5], [x, 0.12 + h / 2, BZ], filled && !!prev && prev.board && i >= prev.ram, boardGroup);
+        this.slot('ram', i, filled, filled ? ramMat : empty, [0.07, h, ramLength], [x, 0.12 + h / 2, z], filled && !!prev && prev.board && i >= prev.ram, boardGroup);
       }
     }
     // Kasa fanları (ek hava soğutmasında bir sıra daha)
@@ -353,7 +382,7 @@ export class AssemblyView {
   }
 
   /** Test için: yuva sayıları ve montaj durumu. */
-  info(): { ram: [number, number]; drive: [number, number]; gpu: [number, number]; meshes: number; board: boolean; cpu: boolean; psu: boolean; cables: [number, number] } {
+  info(): { ram: [number, number]; drive: [number, number]; gpu: [number, number]; meshes: number; board: boolean; cpu: boolean; cpus: [number, number]; psu: boolean; cables: [number, number] } {
     const count = (kind: SlotKind): [number, number] => {
       const all = this.slots.filter((m) => (m.userData as SlotData).kind === kind);
       return [all.filter((m) => (m.userData as SlotData).filled).length, all.length];
@@ -362,7 +391,7 @@ export class AssemblyView {
     this.group.traverse((o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh) meshes += 1; });
     return {
       ram: count('ram'), drive: count('drive'), gpu: count('gpu'), meshes,
-      board: count('board')[0] > 0, cpu: count('cpu')[0] > 0, psu: count('psu')[0] > 0, cables: count('cable'),
+      board: count('board')[0] > 0, cpu: count('cpu')[0] > 0, cpus: count('cpu'), psu: count('psu')[0] > 0, cables: count('cable'),
     };
   }
 

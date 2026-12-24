@@ -20,7 +20,15 @@ export type Socket = 'AM' | 'IN';
 export type RamType = 'DDR4' | 'DDR5';
 
 export interface ChassisPart { id: string; name: PartName; price: number; slots: number; driveBays: number; gpuBays: number; note: string }
-export interface BoardPart { id: string; name: PartName; price: number; socket: Socket; ramType: RamType; ramSlots: number; note: string }
+export interface BoardPart {
+  id: string; name: PartName; price: number; socket: Socket; ramType: RamType; ramSlots: number; note: string;
+  /** İşlemci yuvası sayısı (1, 2 ya da 4). */
+  cpuSockets: number;
+  /** Sığdığı en ince kasa (raf yuvası sayısı); verilmezse her kasaya sığar. */
+  minSlots?: number;
+  /** Çok yuvalı anakartın ek sabit tüketimi (kW). */
+  powerKw?: number;
+}
 export interface CpuPart { id: string; name: PartName; price: number; socket: Socket; cores: number; powerKw: number; note: string }
 export interface RamPart { id: string; name: PartName; price: number; type: RamType; gb: number; powerKw: number }
 export interface DrivePart { id: string; name: PartName; price: number; kind: 'ssd' | 'hdd'; tb: number; powerKw: number; note: string }
@@ -43,10 +51,16 @@ export const CHASSIS: readonly ChassisPart[] = [
 ];
 
 export const BOARDS: readonly BoardPart[] = [
-  { id: 'b_am4', name: { real: 'AMD EPYC anakartı (DDR4)', fict: 'Atlas A4 anakart' }, price: 180, socket: 'AM', ramType: 'DDR4', ramSlots: 8, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
-  { id: 'b_am5', name: { real: 'AMD EPYC anakartı (DDR5)', fict: 'Atlas A5 anakart' }, price: 380, socket: 'AM', ramType: 'DDR5', ramSlots: 16, note: '16 bellek yuvası; DDR5.' },
-  { id: 'b_in4', name: { real: 'Intel Xeon anakartı (DDR4)', fict: 'Boreal B4 anakart' }, price: 170, socket: 'IN', ramType: 'DDR4', ramSlots: 8, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
-  { id: 'b_in5', name: { real: 'Intel Xeon anakartı (DDR5)', fict: 'Boreal B5 anakart' }, price: 400, socket: 'IN', ramType: 'DDR5', ramSlots: 16, note: '16 bellek yuvası; DDR5.' },
+  { id: 'b_am4', name: { real: 'AMD EPYC anakartı (DDR4)', fict: 'Atlas A4 anakart' }, price: 180, socket: 'AM', ramType: 'DDR4', ramSlots: 8, cpuSockets: 1, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
+  { id: 'b_am5', name: { real: 'AMD EPYC anakartı (DDR5)', fict: 'Atlas A5 anakart' }, price: 380, socket: 'AM', ramType: 'DDR5', ramSlots: 16, cpuSockets: 1, note: '16 bellek yuvası; DDR5.' },
+  { id: 'b_in4', name: { real: 'Intel Xeon anakartı (DDR4)', fict: 'Boreal B4 anakart' }, price: 170, socket: 'IN', ramType: 'DDR4', ramSlots: 8, cpuSockets: 1, note: 'Uygun fiyatlı; DDR4 bellek alır.' },
+  { id: 'b_in5', name: { real: 'Intel Xeon anakartı (DDR5)', fict: 'Boreal B5 anakart' }, price: 400, socket: 'IN', ramType: 'DDR5', ramSlots: 16, cpuSockets: 1, note: '16 bellek yuvası; DDR5.' },
+  // ---- Çok işlemcili anakartlar: aynı kasaya iki ya da dört işlemci sığdırır.
+  { id: 'b_am4d', name: { real: 'AMD EPYC çift işlemcili anakart (DDR4)', fict: 'Atlas A4 Çift anakart' }, price: 390, socket: 'AM', ramType: 'DDR4', ramSlots: 16, cpuSockets: 2, powerKw: 0.03, note: 'İki işlemci yuvası; uygun fiyatlı yoğunluk.' },
+  { id: 'b_am5d', name: { real: 'AMD EPYC çift işlemcili anakart (DDR5)', fict: 'Atlas A5 Çift anakart' }, price: 790, socket: 'AM', ramType: 'DDR5', ramSlots: 24, cpuSockets: 2, powerKw: 0.03, note: 'İki işlemci yuvası, 24 bellek yuvası.' },
+  { id: 'b_in4d', name: { real: 'Intel Xeon çift işlemcili anakart (DDR4)', fict: 'Boreal B4 Çift anakart' }, price: 370, socket: 'IN', ramType: 'DDR4', ramSlots: 16, cpuSockets: 2, powerKw: 0.03, note: 'İki işlemci yuvası; uygun fiyatlı yoğunluk.' },
+  { id: 'b_in5d', name: { real: 'Intel Xeon çift işlemcili anakart (DDR5)', fict: 'Boreal B5 Çift anakart' }, price: 830, socket: 'IN', ramType: 'DDR5', ramSlots: 24, cpuSockets: 2, powerKw: 0.03, note: 'İki işlemci yuvası, 24 bellek yuvası.' },
+  { id: 'b_in5q', name: { real: 'Intel Xeon dört işlemcili anakart (DDR5)', fict: 'Boreal B5 Dörtlü anakart' }, price: 1900, socket: 'IN', ramType: 'DDR5', ramSlots: 32, cpuSockets: 4, minSlots: 2, powerKw: 0.09, note: 'Dört işlemci yuvası; en az 2U kasa ister, çok güç çeker.' },
 ];
 
 export const CPUS: readonly CpuPart[] = [
@@ -100,11 +114,15 @@ export const PSUS: readonly PsuPart[] = [
   { id: 'psu20t', name: { real: '2000 W titanyum güç kaynağı', fict: '2000 W titanyum güç kaynağı' }, price: 560, capacityKw: 2, efficiency: 0.96, redundant: false, note: 'En verimlisi: prizden daha az çeker, daha az ısınır.' },
   { id: 'psu32', name: { real: '3200 W güç kaynağı', fict: '3200 W güç kaynağı' }, price: 620, capacityKw: 3.2, efficiency: 0.94, redundant: false, note: 'İki-üç büyük hızlandırıcı için.' },
   { id: 'psu48', name: { real: '4800 W güç kaynağı', fict: '4800 W güç kaynağı' }, price: 980, capacityKw: 4.8, efficiency: 0.95, redundant: false, note: 'Dört büyük hızlandırıcılı sistemler için.' },
+  { id: 'psu64', name: { real: '6400 W güç kaynağı', fict: '6400 W güç kaynağı' }, price: 1340, capacityKw: 6.4, efficiency: 0.95, redundant: false, note: 'Çok işlemcili ve GPU\'lu sunucular için.' },
+  { id: 'psu80', name: { real: '8000 W güç kaynağı', fict: '8000 W güç kaynağı' }, price: 1720, capacityKw: 8, efficiency: 0.95, redundant: false, note: 'Dört işlemci ve dört hızlandırıcıyı birlikte taşır.' },
   { id: 'psu08r', name: { real: '800 W yedekli güç kaynağı (1+1)', fict: '800 W yedekli güç kaynağı (1+1)' }, price: 300, capacityKw: 0.8, efficiency: 0.92, redundant: true, note: 'Biri arızalanırsa sunucu çalışmaya devam eder.' },
   { id: 'psu16r', name: { real: '1600 W yedekli güç kaynağı (1+1)', fict: '1600 W yedekli güç kaynağı (1+1)' }, price: 480, capacityKw: 1.6, efficiency: 0.94, redundant: true, note: 'Yoğun sistemler için; arızaya dayanıklı.' },
   { id: 'psu24r', name: { real: '2400 W yedekli güç kaynağı (1+1)', fict: '2400 W yedekli güç kaynağı (1+1)' }, price: 640, capacityKw: 2.4, efficiency: 0.94, redundant: true, note: 'GPU sistemleri için; arızaya dayanıklı.' },
   { id: 'psu32r', name: { real: '3200 W yedekli güç kaynağı (1+1)', fict: '3200 W yedekli güç kaynağı (1+1)' }, price: 920, capacityKw: 3.2, efficiency: 0.94, redundant: true, note: 'Çok hızlandırıcılı sistemler için; arızaya dayanıklı.' },
   { id: 'psu48r', name: { real: '4800 W yedekli güç kaynağı (2+2)', fict: '4800 W yedekli güç kaynağı (2+2)' }, price: 1450, capacityKw: 4.8, efficiency: 0.95, redundant: true, note: 'En büyük GPU sistemleri için; arızaya dayanıklı.' },
+  { id: 'psu64r', name: { real: '6400 W yedekli güç kaynağı (2+2)', fict: '6400 W yedekli güç kaynağı (2+2)' }, price: 2050, capacityKw: 6.4, efficiency: 0.95, redundant: true, note: 'Çok işlemcili sistemler için; arızaya dayanıklı.' },
+  { id: 'psu80r', name: { real: '8000 W yedekli güç kaynağı (3+3)', fict: '8000 W yedekli güç kaynağı (3+3)' }, price: 2680, capacityKw: 8, efficiency: 0.95, redundant: true, note: 'En ağır kurulumlar için; arızaya dayanıklı.' },
 ];
 
 export const COOLINGS: readonly CoolingPart[] = [
@@ -116,6 +134,8 @@ export interface BuildParts {
   chassis: string;
   board: string;
   cpu: string;
+  /** Takılı işlemci sayısı; verilmezse 1. Anakartın işlemci yuvası sayısını aşamaz. */
+  cpuCount?: number;
   ram: string;
   ramCount: number;
   drive: string;

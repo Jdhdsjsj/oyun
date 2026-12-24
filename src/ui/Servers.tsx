@@ -6,8 +6,8 @@ import {
   findBoard, findChassis, findPsu, type BuildParts,
 } from '../sim/catalog';
 import {
-  assemblyIssues, CABLE_IDS, CABLE_LABEL, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, MOUNT_LABEL, requiredCables, suggestPsu, syncAssembly,
-  toggleCable, toggleMount, type Assembly, type CableId, type MountId,
+  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, mountLabel, requiredCables, suggestPsu,
+  syncAssembly, toggleCable, toggleMount, withBoard, withCpuCount, type Assembly, type CableId, type MountId,
 } from '../sim/build';
 import { OBJECTS } from '../sim/config';
 import { freeSlots, installBlocker, templateSpec } from '../sim/actions';
@@ -149,7 +149,14 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
   }, []);
   // 3D kasada bir yuvaya tıklanınca parça takılır ya da sökülür.
   const onSlot = useCallback((kind: SlotKind, index: number, filled: boolean) => {
-    if (kind === 'board' || kind === 'cpu' || kind === 'psu') { applyMount(kind); return; }
+    if (kind === 'cpu') {
+      // İşlemci yuvası: takılı değilse takar; takılıyken boş yuva işlemci ekler, dolu yuva çıkarır.
+      const r = clickCpuSocket(live.current.build, live.current.assembly, index, filled);
+      if (r.ok) { setBuild(r.build); setAssembly(r.assembly); }
+      setTip(r.ok ? null : r.reason);
+      return;
+    }
+    if (kind === 'board' || kind === 'psu') { applyMount(kind); return; }
     if (kind === 'cable') {
       const id = CABLE_IDS[index];
       if (id) applyCable(id);
@@ -189,6 +196,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
   const issue = (part: string): string | undefined => result.issues.find((i) => i.part === part)?.text;
   const chassis = findChassis(build.chassis);
   const board = findBoard(build.board);
+  const cpuCount = buildCpuCount(build);
   const rack = rackId !== null ? state.objects.find((o) => o.id === rackId) : undefined;
   const missing = assemblyIssues(build, assembly);
   const cables = requiredCables(build);
@@ -224,11 +232,17 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             <input id="b-name" value={name} maxLength={28} onChange={(e) => setName(e.target.value)} />
           </div>
           <Field label="Kasa" value={build.chassis} options={CHASSIS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${c.slots} yuva, ${c.driveBays} disk, ${c.gpuBays} GPU yeri · ${money(c.price)}` }))} onChange={(v) => v && set({ chassis: v })} issue={issue('chassis')} />
-          <Field label="Anakart" value={build.board} options={BOARDS.map((b) => ({ id: b.id, label: `${nm(b.name)} — ${nm(SOCKET_LABEL[b.socket])}, ${b.ramType}, ${b.ramSlots} bellek yuvası · ${money(b.price)}` }))} onChange={(v) => v && set({ board: v })} issue={issue('board')} />
-          <Field label="İşlemci" value={build.cpu} options={CPUS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${Math.round(c.powerKw * 1000)} W, ${nm(SOCKET_LABEL[c.socket])} · ${money(c.price)}` }))} onChange={(v) => v && set({ cpu: v })} issue={issue('cpu')} />
+          <Field label="Anakart" value={build.board} options={BOARDS.map((b) => ({ id: b.id, label: `${nm(b.name)} — ${b.cpuSockets} işlemci yuvası, ${b.ramType}, ${b.ramSlots} bellek yuvası · ${money(b.price)}` }))} onChange={(v) => v && setBuild((b: BuildParts) => withBoard(b, v))} issue={issue('board')} />
+          <div className="field-pair" data-cpu-sockets={board?.cpuSockets ?? 1}>
+            <Field label="İşlemci" value={build.cpu} options={CPUS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${Math.round(c.powerKw * 1000)} W, ${nm(SOCKET_LABEL[c.socket])} · ${money(c.price)}` }))} onChange={(v) => v && set({ cpu: v })} issue={issue('cpu')} />
+            <Count label="Adet" value={cpuCount} max={board?.cpuSockets ?? 1} onChange={(v) => setBuild((b: BuildParts) => withCpuCount(b, v))} />
+          </div>
+          {(board?.cpuSockets ?? 1) === 1 && (
+            <p className="plan-meta" data-cpu-hint>Bu anakartta tek işlemci yuvası var. Daha çok çekirdek için çift ya da dört işlemcili bir anakart seç.</p>
+          )}
           <div className="field-pair">
             <Field label="Bellek" value={build.ram} options={RAMS.map((r) => ({ id: r.id, label: `${nm(r.name)} — ${r.gb} GB ${r.type} · ${money(r.price)}` }))} onChange={(v) => v && set({ ram: v })} issue={issue('ram')} />
-            <Count label="Adet" value={build.ramCount} max={16} onChange={(v) => set({ ramCount: Math.max(1, v) })} />
+            <Count label="Adet" value={build.ramCount} max={Math.max(16, board?.ramSlots ?? 16)} onChange={(v) => set({ ramCount: Math.max(1, v) })} />
           </div>
           <div className="field-pair">
             <Field label="Depolama" value={build.drive} options={DRIVES.map((d) => ({ id: d.id, label: `${nm(d.name)} — ${d.tb} TB ${d.kind === 'hdd' ? 'mekanik' : 'SSD'} · ${money(d.price)}` }))} onChange={(v) => v && set({ drive: v })} issue={issue('drive')} />
@@ -253,7 +267,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             <span className="steps-title">Montaj <b>{stepTotal - missing.length}/{stepTotal}</b></span>
             {(['board', 'cpu', 'psu'] as const).map((id) => (
               <button key={id} type="button" className={`step${assembly[id] ? ' on' : ''}`} aria-pressed={assembly[id]} data-step={`mount-${id}`} title={assembly[id] ? 'Takılı. Sökmek için tıkla.' : 'Takmak için tıkla.'} onClick={() => applyMount(id)}>
-                {MOUNT_LABEL[id]}
+                {mountLabel(build, id)}
               </button>
             ))}
             {cables.map((id) => {
@@ -272,7 +286,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
               <div className="chassis-view" aria-hidden="true" data-slots={chassis?.slots ?? 1}>
             <div className="cv-row cv-drives">{Array.from({ length: chassis?.driveBays ?? 0 }, (_, i) => <i key={i} className={i < build.driveCount ? 'on' : ''} />)}</div>
             <div className="cv-row cv-board">
-              <span className="cv-cpu">{CPUS.find((c) => c.id === build.cpu)?.cores ?? 0}ç</span>
+              <span className="cv-cpu">{cpuCount > 1 ? `${cpuCount}×` : ''}{CPUS.find((c) => c.id === build.cpu)?.cores ?? 0}ç</span>
               <span className="cv-ram">{Array.from({ length: board?.ramSlots ?? 0 }, (_, i) => <i key={i} className={i < build.ramCount ? 'on' : ''} />)}</span>
             </div>
             <div className="cv-row cv-gpus">{Array.from({ length: chassis?.gpuBays ?? 0 }, (_, i) => <i key={i} className={i < build.gpuCount ? 'on' : ''} />)}</div>

@@ -10,7 +10,7 @@
  *        eksik alanlar varsayılan değerlerini alır (taşıma hiçbir nesneyi, sözleşmeyi ya da parayı değiştirmez).
  * v1 kayıtları `MIGRATIONS[1]` ile v2'ye taşınır; taşıma hiçbir nesneyi, sözleşmeyi ya da parayı değiştirmez.
  */
-import { evaluateBuild, LEGACY_SPECS } from './build';
+import { buildCpuCount, evaluateBuild, LEGACY_SPECS } from './build';
 import { findIsp, type BuildParts } from './catalog';
 import { COMPANY_COLORS, COMPANY_LOGOS } from './company';
 import { CONFIG, CREW, CUSTOMER_RULES, objectDef, STAFF_ROLES, ROOMS, type StaffRole } from './config';
@@ -169,6 +169,9 @@ function readBuild(v: unknown): BuildParts | null {
     gpu: typeof v.gpu === 'string' ? v.gpu : null, gpuCount: Math.max(0, Math.round(safe(v.gpuCount))),
     psu: str(v.psu, ''), cooling: typeof v.cooling === 'string' ? v.cooling : null,
   };
+  // İşlemci sayısı: yazılmamışsa tek işlemci (alan eklenmez; eski kurulumlarla aynı biçim).
+  const cpuCount = buildCpuCount({ cpuCount: typeof v.cpuCount === 'number' ? v.cpuCount : 1 });
+  if (cpuCount > 1) build.cpuCount = cpuCount;
   return build;
 }
 

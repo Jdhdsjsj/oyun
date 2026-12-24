@@ -1,7 +1,8 @@
 /**
  * Sunucu toplama: parça listesinden özellik çıkarma ve uyumluluk denetimi.
  * Kurallar oyunun kendi kataloğuna göredir (gerçek soket/standart uyumluluğu iddiası yoktur):
- *   1) İşlemci ile anakart aynı platformda olmalı.
+ *   1) İşlemci ile anakart aynı platformda olmalı; işlemci sayısı anakartın yuva sayısını aşmamalı;
+ *      dört işlemcili anakart ince (1U) kasaya sığmaz.
  *   2) Bellek türü anakartın desteklediği türde olmalı; modül sayısı yuva sayısını aşmamalı.
  *   3) Disk ve hızlandırıcı sayısı kasanın yuvalarına sığmalı.
  *   4) Güç kaynağı, toplam yükün %10 fazlasını karşılamalı.
@@ -30,6 +31,31 @@ export interface BuildResult {
 
 export const PSU_HEADROOM = 1.1;
 
+/** Kurulumdaki işlemci sayısı: yazılmamışsa ya da geçersizse 1. */
+export function buildCpuCount(build: Pick<BuildParts, 'cpuCount'>): number {
+  const n = Math.floor(safe(build.cpuCount, 1));
+  return n >= 1 ? Math.min(8, n) : 1;
+}
+
+/** Tek işlemcili kurulumda `cpuCount` alanı yazılmaz: eski kurulumlarla aynı biçimde kalır. */
+function normalizeBuild(build: BuildParts, cpuCount: number): BuildParts {
+  const { cpuCount: _drop, ...rest } = build;
+  void _drop;
+  return cpuCount > 1 ? { ...rest, cpuCount } : rest;
+}
+
+/** Kurulumun işlemci sayısını ayarlar: en az 1, en çok anakartın yuva sayısı (anakart bilinmiyorsa 1). Girdiyi değiştirmez. */
+export function withCpuCount(build: BuildParts, count: number): BuildParts {
+  const sockets = findBoard(build.board)?.cpuSockets ?? 1;
+  const wanted = Math.floor(safe(count, 1));
+  return normalizeBuild(build, Math.min(sockets, Math.max(1, wanted)));
+}
+
+/** Anakartı değiştirir; işlemci sayısı yeni anakartın yuvalarına sığdırılır. Girdiyi değiştirmez. */
+export function withBoard(build: BuildParts, boardId: string): BuildParts {
+  return withCpuCount({ ...build, board: boardId }, buildCpuCount(build));
+}
+
 export function evaluateBuild(build: BuildParts, name: string, realNames = false): BuildResult {
   const issues: BuildIssue[] = [];
   const chassis = findChassis(build.chassis);
@@ -40,6 +66,7 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
   const gpu = findGpu(build.gpu);
   const psu = findPsu(build.psu);
   const cooling = findCooling(build.cooling);
+  const cpuCount = buildCpuCount(build);
   const ramCount = Math.max(0, Math.floor(safe(build.ramCount)));
   const driveCount = Math.max(0, Math.floor(safe(build.driveCount)));
   const gpuCount = gpu ? Math.max(0, Math.floor(safe(build.gpuCount))) : 0;
@@ -56,6 +83,17 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
       part: 'cpu',
       text: `İşlemci bu anakarta takılamaz: işlemci ${partName(SOCKET_LABEL[cpu.socket], realNames)} için, anakart ${partName(SOCKET_LABEL[board.socket], realNames)} için.`,
     });
+  }
+  if (board && cpuCount > board.cpuSockets) {
+    issues.push({
+      part: 'cpu',
+      text: board.cpuSockets === 1
+        ? 'Bu anakartta tek işlemci yuvası var. Birden çok işlemci için çift ya da dört işlemcili bir anakart seç.'
+        : `Anakartta ${board.cpuSockets} işlemci yuvası var; ${cpuCount} işlemci sığmaz.`,
+    });
+  }
+  if (board && chassis && chassis.slots < (board.minSlots ?? 1)) {
+    issues.push({ part: 'board', text: `Bu anakart ${chassis.slots}U kasaya sığmaz: en az ${board.minSlots}U kasa gerekir.` });
   }
   if (ram && board && ram.type !== board.ramType) {
     issues.push({ part: 'ram', text: `Bellek türü uymuyor: modül ${ram.type}, anakart yalnızca ${board.ramType} destekliyor.` });
@@ -76,7 +114,7 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
   }
 
   const loadKw =
-    PLATFORM_POWER_KW + safe(cpu?.powerKw) + safe(ram?.powerKw) * ramCount + safe(drive?.powerKw) * driveCount +
+    PLATFORM_POWER_KW + safe(board?.powerKw) + safe(cpu?.powerKw) * cpuCount + safe(ram?.powerKw) * ramCount + safe(drive?.powerKw) * driveCount +
     safe(gpu?.powerKw) * gpuCount + safe(cooling?.powerKw);
   if (psu && loadKw * PSU_HEADROOM > psu.capacityKw + 1e-9) {
     issues.push({
@@ -86,12 +124,12 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
   }
 
   const price =
-    safe(chassis?.price) + safe(board?.price) + safe(cpu?.price) + safe(ram?.price) * ramCount +
+    safe(chassis?.price) + safe(board?.price) + safe(cpu?.price) * cpuCount + safe(ram?.price) * ramCount +
     safe(drive?.price) * driveCount + safe(gpu?.price) * gpuCount + safe(psu?.price) + safe(cooling?.price);
   const efficiency = psu && psu.efficiency > 0 ? psu.efficiency : 0.9;
   const spec: ServerSpec = {
     name: name.trim().slice(0, 40) || 'Özel Sunucu',
-    cpu: safe(cpu?.cores),
+    cpu: safe(cpu?.cores) * cpuCount,
     gpu: safe(gpu?.units) * gpuCount,
     ram: safe(ram?.gb) * ramCount,
     storage: safe(drive?.tb) * driveCount,
@@ -101,7 +139,7 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
     price,
     redundantPsu: psu?.redundant ?? false,
     hdd: drive?.kind === 'hdd',
-    build: { ...build, ramCount, driveCount, gpuCount, gpu: gpu ? build.gpu : null, cooling: cooling ? build.cooling : null },
+    build: normalizeBuild({ ...build, ramCount, driveCount, gpuCount, gpu: gpu ? build.gpu : null, cooling: cooling ? build.cooling : null }, cpuCount),
   };
   return { ok: issues.length === 0, issues, spec, loadKw };
 }
@@ -151,6 +189,12 @@ export const CABLE_LABEL: Record<CableId, string> = {
 
 export const MOUNT_LABEL: Record<MountId, string> = { board: 'Anakart', cpu: 'İşlemci', psu: 'Güç kaynağı' };
 
+/** Montaj adımının adı; birden çok işlemci varsa sayısını da söyler. */
+export function mountLabel(build: BuildParts, part: MountId): string {
+  const count = buildCpuCount(build);
+  return part === 'cpu' && count > 1 ? `İşlemciler (${count})` : MOUNT_LABEL[part];
+}
+
 /** Kasadaki montajın durumu: hangi ana parçalar takılı, hangi kablolar bağlı. */
 export interface Assembly {
   board: boolean;
@@ -186,7 +230,7 @@ export function syncAssembly(build: BuildParts, assembly: Assembly): Assembly {
 export function assemblyIssues(build: BuildParts, assembly: Assembly): BuildIssue[] {
   const issues: BuildIssue[] = [];
   if (!assembly.board) issues.push({ part: 'board', text: 'Anakart takılı değil.' });
-  if (!assembly.cpu) issues.push({ part: 'cpu', text: 'İşlemci takılı değil.' });
+  if (!assembly.cpu) issues.push({ part: 'cpu', text: buildCpuCount(build) > 1 ? 'İşlemciler takılı değil.' : 'İşlemci takılı değil.' });
   if (!assembly.psu) issues.push({ part: 'psu', text: 'Güç kaynağı takılı değil.' });
   for (const id of requiredCables(build)) {
     if (!assembly.cables.includes(id)) issues.push({ part: 'cable', text: `${CABLE_LABEL[id]} bağlı değil.` });
@@ -210,6 +254,21 @@ export function toggleMount(_build: BuildParts, assembly: Assembly, part: MountI
   }
   if (assembly.psu) return { ok: true, assembly: { ...assembly, psu: false, cables: [] } };
   return { ok: true, assembly: { ...assembly, psu: true } };
+}
+
+export type SocketClick = { ok: true; build: BuildParts; assembly: Assembly } | { ok: false; reason: string };
+
+/**
+ * 3D kasada bir işlemci yuvasına tıklama. İşlemciler takılı değilse takılır. Takılıyken boş yuva bir işlemci ekler,
+ * dolu yuva bir işlemci çıkarır; tek işlemci kalmışsa o da sökülür (güç kablosu ayrılır).
+ */
+export function clickCpuSocket(build: BuildParts, assembly: Assembly, _index: number, filled: boolean): SocketClick {
+  const count = buildCpuCount(build);
+  if (!assembly.cpu || (filled && count <= 1)) {
+    const r = toggleMount(build, assembly, 'cpu');
+    return r.ok ? { ok: true, build, assembly: r.assembly } : r;
+  }
+  return { ok: true, build: withCpuCount(build, filled ? count - 1 : count + 1), assembly };
 }
 
 /** Bir kabloyu bağlar; bağlıysa ayırır. Kablo güç kaynağından çıkar, hedef parça da takılı olmalıdır. */
