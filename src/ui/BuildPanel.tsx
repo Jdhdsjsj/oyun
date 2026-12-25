@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { OBJECTS, type ObjectDef, type ObjectTypeId, roomsFor, ROOMS } from '../sim/config';
 import { ServerPicker } from './Servers';
 import { objectDisplayName } from '../sim/catalog';
-import { money, num } from '../sim/format';
+import { money, num, speed } from '../sim/format';
 import { canAfford } from '../sim/num';
 import type { GameState } from '../sim/types';
 import { Key } from './common';
@@ -12,9 +12,9 @@ import type { Placement, UiActions } from './types';
 const GROUPS: { title: string; hint: string; items: ObjectTypeId[] }[] = [
   { title: 'Raflar', hint: 'Sunucuların takıldığı kabinler.', items: ['rack_s', 'rack_l'] },
   { title: 'Soğutma', hint: 'Sıcak rafların yakınına koy.', items: ['cool_s', 'cool_l'] },
-  { title: 'Ağ', hint: 'Raflar anahtara bağlanmadan iş alamaz. İnternet tarifesini Ağ penceresinden seç.', items: ['sw_s', 'sw_l'] },
+  { title: 'Ağ', hint: 'Raflar bir ağ cihazına (modem ya da anahtar) bağlanmadan iş alamaz. Sunulan hız, cihazların ve internet tarifesinin küçüğüdür; tarifeyi Ağ penceresinden seç.', items: ['modem', 'sw_s', 'sw_m', 'sw_l', 'sw_xl', 'sw_40', 'sw_100'] },
   { title: 'Güç', hint: 'Güç üniteleri kapasiteyi artırır; UPS ve jeneratör kesintide tesisi ayakta tutar.', items: ['pdu_s', 'pdu_l', 'ups', 'gen'] },
-  { title: 'Güvenlik', hint: 'Felaketlere karşı önlem: söndürme ve pompa bulunduğu odayı korur; kamera ve güvenlik görevlisi hırsızlığı, güvenlik duvarı saldırıyı önler.', items: ['fire_sup', 'pump', 'camera', 'firewall'] },
+  { title: 'Güvenlik', hint: 'Felaketlere karşı önlem: söndürme ve pompa bulunduğu odayı korur; kamera ve güvenlik görevlisi hırsızlığı, güvenlik duvarı saldırıyı önler.', items: ['fire_sup', 'pump', 'camera', 'firewall', 'firewall_l'] },
   { title: 'Operasyon', hint: 'Her çalışana bir masa gerekir. Çalışanları Tesis yönetiminden (T) işe alırsın.', items: ['desk'] },
   { title: 'Dekor', hint: 'Yalnızca görünüm.', items: ['cable'] },
 ];
@@ -38,14 +38,14 @@ export function objectFacts(def: ObjectDef): string {
   if (def.kind === 'rack') return `${def.slots} yuva`;
   if (def.kind === 'cooler') return `${num(def.coolingKw ?? 0)} kW soğutma · ${def.radius} kare menzil · ${num(def.powerKw ?? 0, 1)} kW çeker`;
   if (def.kind === 'pdu') return `+${num(def.capacityKw ?? 0)} kW güç kapasitesi`;
-  if (def.kind === 'switch') return `${def.ports} raf girişi · ${num(def.mbps ?? 0)} Mbps`;
+  if (def.kind === 'switch') return `${def.ports} raf girişi · ${speed(def.mbps ?? 0)}`;
   if (def.kind === 'ups') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.backupMinutes} dk`;
   if (def.kind === 'desk') return 'Bir çalışan için yer';
   if (def.kind === 'generator') return `Kesintide ${num(def.backupKw ?? 0)} kW · ${def.startDelayMinutes} dk gecikme`;
   if (def.kind === 'suppression') return 'Odasındaki yangını söndürür';
   if (def.kind === 'pump') return 'Odasındaki su baskınını boşaltır';
   if (def.kind === 'camera') return 'Odasını izler: hırsızlığa karşı';
-  if (def.kind === 'firewall') return `${num(def.scrubMbps ?? 0)} Mbps saldırı trafiğini süzer`;
+  if (def.kind === 'firewall') return `${speed(def.scrubMbps ?? 0)} saldırı trafiğini süzer`;
   return 'Oynanışı etkilemez';
 }
 

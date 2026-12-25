@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, LEGACY_SPECS, mountLabel, PSU_HEADROOM, requiredCables,
+  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, gpuCapacity, gpuHint, LEGACY_SPECS, mountLabel, PSU_HEADROOM, requiredCables,
   specFromTemplate, suggestPsu, syncAssembly, toggleCable, toggleMount, withBoard, withCpuCount,
 } from '../src/sim/build';
 import { parseSave, serializeSave } from '../src/sim/save';
@@ -53,13 +53,13 @@ test('bellek türü ve yuva sayısı denetlenir', () => {
   assert.match(many.issues.find((i) => i.part === 'ram')!.text, /8 bellek yuvası var; 9 modül sığmaz/);
 });
 
-test('kasa disk ve hızlandırıcı yuvalarını sınırlar', () => {
+test('kasa disk ve ekran kartı yuvalarını sınırlar', () => {
   const drives = evaluateBuild({ ...base(), chassis: 'c1u', driveCount: 5 }, 'x');
   assert.match(drives.issues.find((i) => i.part === 'drive')!.text, /4 disk yuvası var; 5 disk sığmaz/);
   const gpu1u = evaluateBuild({ ...base(), chassis: 'c1u', gpu: 'gpu_s', gpuCount: 1, psu: 'psu16' }, 'x');
-  assert.match(gpu1u.issues.find((i) => i.part === 'gpu')!.text, /Bu kasa hızlandırıcı almaz/);
+  assert.match(gpu1u.issues.find((i) => i.part === 'gpu')!.text, /Bu kasa ekran kartı almaz/);
   const gpu3 = evaluateBuild({ ...base(), gpu: 'gpu_s', gpuCount: 3, psu: 'psu16' }, 'x');
-  assert.match(gpu3.issues.find((i) => i.part === 'gpu')!.text, /2 hızlandırıcı yuvası var; 3 tane sığmaz/);
+  assert.match(gpu3.issues.find((i) => i.part === 'gpu')!.text, /2 ekran kartı yeri var; 3 tane sığmaz/);
 });
 
 test('yetersiz güç kaynağı açıklanır; yeterli olanla sorun kalkar', () => {
@@ -78,7 +78,7 @@ test('parça seçimi kapasite, güç ve ısıya yansır: GPU ve ek soğutma', ()
   const cooled = evaluateBuild({ ...base(), psu: 'psu16', gpu: 'gpu_m', gpuCount: 2, cooling: 'cool_liq' }, 'x').spec;
   assert.equal(gpu.gpu, 2 * GPUS.find((g) => g.id === 'gpu_m')!.units);
   assert.ok(gpu.powerKw > plain.powerKw + 0.5);
-  assert.ok(gpu.heatFactor > plain.heatFactor, 'hızlandırıcı ısıyı artırır');
+  assert.ok(gpu.heatFactor > plain.heatFactor, 'ekran kartı ısıyı artırır');
   assert.ok(cooled.heatFactor < gpu.heatFactor, 'sıvı soğutma ısıyı azaltır');
   assert.ok(cooled.price > gpu.price);
   assert.equal(evaluateBuild({ ...base(), drive: 'hdd16' }, 'x').spec.hdd, true);
@@ -156,7 +156,7 @@ test('katalog: iki ad seti, veri odaklı yapı ve uyarı metni', () => {
   assert.equal(LEGACY_SPECS.eco!.cpu, 8);
 });
 
-test('her kasa, işlemci ve hızlandırıcı bileşimi için yeten bir güç kaynağı vardır (yedeklisi de)', () => {
+test('her kasa, anakart, işlemci ve ekran kartı bileşimi için yeten bir güç kaynağı vardır (yedeklisi de)', () => {
   let checked = 0;
   for (const chassis of CHASSIS) {
     for (const board of BOARDS) {
@@ -165,13 +165,13 @@ test('her kasa, işlemci ve hızlandırıcı bileşimi için yeten bir güç kay
       for (const cpu of CPUS.filter((c) => c.socket === board.socket)) {
         for (const gpu of [null, ...GPUS]) {
           if (gpu && chassis.gpuBays === 0) continue;
-          // En ağır kurulum: tüm bellek, disk ve hızlandırıcı yuvaları dolu.
+          // En ağır kurulum: tüm bellek ve disk yuvaları dolu; kasanın ve anakartın aldığı kadar ekran kartı.
           const parts = {
             chassis: chassis.id, board: board.id, cpu: cpu.id, cpuCount: board.cpuSockets, ram: ram.id, ramCount: board.ramSlots, drive: DRIVES.at(-1)!.id, driveCount: chassis.driveBays,
-            gpu: gpu ? gpu.id : null, gpuCount: gpu ? chassis.gpuBays : 0, cooling: 'cool_liq',
+            gpu: gpu ? gpu.id : null, gpuCount: gpu ? Math.min(chassis.gpuBays, board.gpuSlots) : 0, cooling: 'cool_liq',
           };
           const enough = PSUS.filter((psu) => evaluateBuild({ ...parts, psu: psu.id }, 'deneme').ok);
-          const what = `${chassis.id} + ${board.id} + ${parts.cpuCount} × ${cpu.id} + ${parts.gpuCount} × ${gpu?.id ?? 'hızlandırıcı yok'}`;
+          const what = `${chassis.id} + ${board.id} + ${parts.cpuCount} × ${cpu.id} + ${parts.gpuCount} × ${gpu?.id ?? 'ekran kartı yok'}`;
           assert.ok(enough.length > 0, `${what}: hiçbir güç kaynağı yetmiyor`);
           assert.ok(enough.some((psu) => psu.redundant), `${what}: yeten yedekli güç kaynağı yok`);
           checked++;
@@ -187,7 +187,7 @@ test('güç kaynakları çeşitlidir: küçükten büyüğe, yedekli ve yüksek 
   assert.equal(new Set(PSUS.map((p) => p.id)).size, PSUS.length);
   assert.ok(PSUS.filter((p) => p.redundant).length >= 4, 'en az dört yedekli seçenek');
   assert.ok(PSUS.some((p) => p.efficiency >= 0.96), 'yüksek verimli (titanyum) seçenek');
-  assert.ok(Math.max(...PSUS.map((p) => p.capacityKw)) >= 4.8, 'dört büyük hızlandırıcıyı taşıyan seçenek');
+  assert.ok(Math.max(...PSUS.map((p) => p.capacityKw)) >= 4.8, 'dört büyük ekran kartını taşıyan seçenek');
   for (const psu of PSUS) assert.ok(psu.price > 0 && psu.efficiency > 0.85 && psu.efficiency < 1 && psu.capacityKw > 0, psu.id);
   // Aynı türde (yedekli / yedeksiz, standart verim) büyük kaynak daha pahalıdır.
   for (const redundant of [false, true]) {
@@ -213,7 +213,7 @@ test('uygun güç kaynağı önerisi: sistemi taşıyan en ucuz kaynağı bulur'
 test('montaj: anakart, işlemci ve güç kaynağı takılmadan, kablolar bağlanmadan sunucu tamamlanmaz', () => {
   const build = { ...base(), gpu: 'gpu_m', gpuCount: 2, psu: 'psu16' };
   assert.deepEqual(requiredCables(build), ['mb', 'cpu', 'drive', 'gpu']);
-  assert.deepEqual(requiredCables({ ...build, gpu: null, gpuCount: 0 }), ['mb', 'cpu', 'drive'], 'hızlandırıcı yoksa hızlandırıcı kablosu gerekmez');
+  assert.deepEqual(requiredCables({ ...build, gpu: null, gpuCount: 0 }), ['mb', 'cpu', 'drive'], 'ekran kartı yoksa ekran kartı kablosu gerekmez');
   for (const id of CABLE_IDS) assert.ok(CABLE_LABEL[id].length > 5);
 
   const full = fullAssembly(build);
@@ -259,7 +259,7 @@ test('montaj adımları: parça sökülünce ona bağlı parçalar ve kablolar d
   assert.equal(noPower.ok, false);
   if (!noPower.ok) assert.match(noPower.reason, /güç kaynağı/i);
   assert.equal(toggleCable(build, { board: true, cpu: false, psu: true, cables: [] }, 'cpu').ok, false, 'işlemci yokken işlemci kablosu takılmaz');
-  assert.equal(toggleCable({ ...build, gpu: null, gpuCount: 0 }, fullAssembly({ ...build, gpu: null, gpuCount: 0 }), 'gpu').ok, false, 'hızlandırıcı yokken kablosu takılmaz');
+  assert.equal(toggleCable({ ...build, gpu: null, gpuCount: 0 }, fullAssembly({ ...build, gpu: null, gpuCount: 0 }), 'gpu').ok, false, 'ekran kartı yokken kablosu takılmaz');
   const plugged = toggleCable(build, { board: true, cpu: true, psu: true, cables: [] }, 'gpu');
   assert.ok(plugged.ok);
   if (plugged.ok) assert.deepEqual(plugged.assembly.cables, ['gpu']);
@@ -479,4 +479,184 @@ test('montaj metni işlemci sayısını söyler', () => {
   assert.equal(mountLabel(dual(), 'cpu'), 'İşlemciler (2)');
   assert.equal(mountLabel({ ...dual(), cpuCount: 1 }, 'cpu'), 'İşlemci');
   assert.equal(mountLabel(dual(), 'board'), 'Anakart');
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// Gerçek ekran kartları, çok ekran kartı yuvalı anakartlar ve büyük GPU kasaları
+// ---------------------------------------------------------------------------------------------
+
+test('ekran kartları: en az 15 gerçek model, üç üretici; RTX PRO 6000 Blackwell Server Edition de var', () => {
+  assert.ok(GPUS.length >= 15, `en az 15 ekran kartı (${GPUS.length})`);
+  assert.equal(new Set(GPUS.map((g) => g.id)).size, GPUS.length, 'kimlikler benzersiz');
+  assert.equal(new Set(GPUS.map((g) => g.name.real)).size, GPUS.length, 'adlar benzersiz');
+  for (const gpu of GPUS) {
+    assert.match(gpu.name.real, /^(NVIDIA|AMD|Intel) /, `${gpu.id}: gerçek ad üreticiyle başlar (${gpu.name.real})`);
+    assert.match(gpu.name.real, / · \d+ GB$/, `${gpu.id}: ad belleği söyler (${gpu.name.real})`);
+    assert.doesNotMatch(gpu.name.real, /sınıfı|hızlandırıcı/, `${gpu.id}: belirli bir model`);
+    assert.doesNotMatch(gpu.name.fict, /NVIDIA|AMD|Intel|GeForce|Radeon|Arc/, `${gpu.id}: kurgusal ad marka içermez`);
+    assert.ok(['NVIDIA', 'AMD', 'Intel'].includes(gpu.brand), gpu.id);
+    assert.ok(gpu.name.real.startsWith(gpu.brand), `${gpu.id}: marka alanı adla uyumlu`);
+    assert.ok(Number.isInteger(gpu.units) && gpu.units >= 1 && gpu.price > 0 && gpu.powerKw > 0.03 && gpu.powerKw <= 0.75 && gpu.note.length > 8, gpu.id);
+  }
+  for (const brand of ['NVIDIA', 'AMD', 'Intel'] as const) assert.ok(GPUS.some((g) => g.brand === brand), `${brand} kartı var`);
+  assert.ok(GPUS.filter((g) => /GeForce RTX/.test(g.name.real)).length >= 4, 'oyuncu kartları (GeForce RTX)');
+  const se = GPUS.find((g) => /RTX PRO 6000 Blackwell Server Edition/.test(g.name.real));
+  assert.ok(se, 'RTX PRO 6000 Blackwell Server Edition');
+  assert.match(se.name.real, /96 GB/);
+  assert.equal(se.powerKw, 0.6);
+  // Liste küçükten büyüğe dizilidir.
+  for (let i = 1; i < GPUS.length; i++) {
+    const a = GPUS[i - 1]!, b = GPUS[i]!;
+    assert.ok(a.units < b.units || (a.units === b.units && a.price <= b.price), `${a.id} → ${b.id}`);
+  }
+  assert.ok(Math.max(...GPUS.map((g) => g.units)) >= 10 * Math.min(...GPUS.map((g) => g.units)), 'küçükten büyüğe geniş aralık');
+});
+
+test('ekran kartları: eski üç kimlik aynı değerlerle durur; hiçbir kart bir başkasından her yönden kötü değildir', () => {
+  const old = (id: string): [number, number, number] => { const g = GPUS.find((x) => x.id === id)!; return [g.units, g.powerKw, g.price]; };
+  assert.deepEqual(old('gpu_s'), [4, 0.15, 1400]);
+  assert.deepEqual(old('gpu_m'), [10, 0.3, 3400]);
+  assert.deepEqual(old('gpu_l'), [24, 0.6, 8500]);
+  for (const a of GPUS) {
+    const worse = GPUS.find((b) => b !== a && b.units >= a.units && b.price <= a.price && b.powerKw <= a.powerKw);
+    assert.equal(worse, undefined, `${a.id}: ${worse?.id} daha çok birim verir, daha ucuzdur ve daha az tüketir`);
+  }
+  // Takas: oyuncu kartları birim başına ucuz ama çok tüketir; veri merkezi kartları pahalı ama verimlidir.
+  const per = (g: (typeof GPUS)[number]): { price: number; watt: number } => ({ price: g.price / g.units, watt: (g.powerKw * 1000) / g.units });
+  const gamer = GPUS.filter((g) => /GeForce|Radeon RX/.test(g.name.real)).map(per);
+  const center = GPUS.filter((g) => /NVIDIA (H100|H200|A100|L40S|L4) /.test(g.name.real)).map(per);
+  assert.ok(gamer.length >= 5 && center.length >= 4);
+  assert.ok(Math.max(...gamer.map((g) => g.price)) < Math.min(...center.map((g) => g.price)), 'oyuncu kartları birim başına daha ucuz');
+  assert.ok(Math.min(...gamer.map((g) => g.watt)) > Math.max(...center.map((g) => g.watt)), 'veri merkezi kartları birim başına daha az tüketir');
+});
+
+test('her ekran kartı 2U kasada sorunsuz çalışır ve değerleri sunucuya yansır', () => {
+  for (const gpu of GPUS) {
+    const build = { ...base(), gpu: gpu.id, gpuCount: 2 };
+    const psu = suggestPsu(build);
+    assert.ok(psu, `${gpu.id}: yeten bir güç kaynağı var`);
+    const r = evaluateBuild({ ...build, psu: psu.id }, gpu.id);
+    assert.deepEqual(r.issues, [], gpu.id);
+    assert.equal(r.spec.gpu, 2 * gpu.units);
+    assert.equal(r.spec.price - evaluateBuild({ ...base(), psu: psu.id }, 'x').spec.price, 2 * gpu.price);
+  }
+});
+
+test('anakartlar: en az 15 model; hepsinde ekran kartı yuvası sayısı yazar; eski dokuz anakart dört yuvalıdır', () => {
+  assert.ok(BOARDS.length >= 15, `en az 15 anakart (${BOARDS.length})`);
+  assert.equal(new Set(BOARDS.map((b) => b.id)).size, BOARDS.length);
+  assert.equal(new Set(BOARDS.map((b) => b.name.real)).size, BOARDS.length, 'adlar benzersiz');
+  const oldIds = ['b_am4', 'b_am5', 'b_in4', 'b_in5', 'b_am4d', 'b_am5d', 'b_in4d', 'b_in5d', 'b_in5q'];
+  assert.deepEqual(BOARDS.slice(0, 9).map((b) => b.id), oldIds, 'eski anakartların sırası ve kimliği değişmez');
+  assert.deepEqual(BOARDS.slice(0, 9).map((b) => b.price), [180, 380, 170, 400, 390, 790, 370, 830, 1900]);
+  for (const b of BOARDS.slice(0, 9)) assert.equal(b.gpuSlots, 4, `${b.id}: dört ekran kartı yuvası`);
+  for (const b of BOARDS) assert.ok(Number.isInteger(b.gpuSlots) && b.gpuSlots >= 1 && b.gpuSlots <= 10 && b.price > 0 && b.note.length > 8, b.id);
+});
+
+test('GPU anakartları: iki platformda 6, 8 ve 10 ekran kartı yuvalı modeller; çok yuva daha pahalıdır', () => {
+  const rich = BOARDS.filter((b) => b.gpuSlots > 4);
+  assert.ok(rich.length >= 6, `en az altı GPU anakartı (${rich.length})`);
+  for (const socket of ['AM', 'IN'] as const) {
+    const list = rich.filter((b) => b.socket === socket);
+    for (const slots of [6, 8, 10]) assert.ok(list.some((b) => b.gpuSlots === slots), `${socket}: ${slots} yuvalı anakart`);
+    assert.ok(list.some((b) => b.cpuSockets === 1) && list.some((b) => b.cpuSockets === 2), `${socket}: tek ve çift işlemcili GPU anakartı`);
+  }
+  for (const b of rich) {
+    assert.match(b.name.real, /GPU/, `${b.id}: adı GPU anakartı olduğunu söyler`);
+    assert.match(b.note, new RegExp(`${['Altı', 'Sekiz', 'On'][[6, 8, 10].indexOf(b.gpuSlots)]} ekran kartı`), `${b.id}: açıklaması yuva sayısını söyler`);
+    // Aynı platform, bellek türü ve işlemci yuvası sayısındaki sıradan anakarttan pahalıdır.
+    const plain = BOARDS.find((x) => x.gpuSlots === 4 && x.socket === b.socket && x.ramType === b.ramType && x.cpuSockets === b.cpuSockets);
+    if (plain) assert.ok(b.price > plain.price, `${b.id} > ${plain.id}`);
+  }
+  // Aynı platformda yuva arttıkça fiyat artar.
+  for (const socket of ['AM', 'IN'] as const) {
+    const byPrice = rich.filter((b) => b.socket === socket).sort((a, b) => a.gpuSlots - b.gpuSlots || a.cpuSockets - b.cpuSockets);
+    for (let i = 1; i < byPrice.length; i++) assert.ok(byPrice[i]!.price > byPrice[i - 1]!.price, `${byPrice[i]!.id} > ${byPrice[i - 1]!.id}`);
+  }
+});
+
+test('büyük GPU kasaları: 8 ve 10 ekran kartı alan kasalar var; eski kasalar aynı kalır', () => {
+  const old = (id: string): [number, number, number, number] => { const c = CHASSIS.find((x) => x.id === id)!; return [c.slots, c.driveBays, c.gpuBays, c.price]; };
+  assert.deepEqual(old('c1u'), [1, 4, 0, 150]);
+  assert.deepEqual(old('c2u'), [2, 12, 2, 320]);
+  assert.deepEqual(old('c4u'), [4, 8, 4, 650]);
+  assert.ok(CHASSIS.some((c) => c.gpuBays === 8), '8 ekran kartlık kasa');
+  assert.ok(CHASSIS.some((c) => c.gpuBays === 10), '10 ekran kartlık kasa');
+  assert.equal(Math.max(...CHASSIS.map((c) => c.gpuBays)), Math.max(...BOARDS.map((b) => b.gpuSlots)), 'en büyük kasa en çok yuvalı anakartla aynı sayıda kart alır');
+  for (const c of CHASSIS) assert.ok(c.slots >= 1 && c.slots <= 8 && c.price > 0, c.id);
+});
+
+const rig = (): BuildParts => ({ chassis: 'c4g', board: 'b_am5dg', cpu: 'cpu_am32', cpuCount: 2, ram: 'ram5_64', ramCount: 8, drive: 'ssd4', driveCount: 4, gpu: 'gpu_l40s', gpuCount: 8, psu: 'psu64', cooling: null });
+
+test('ekran kartı sayısı anakartın yuvalarını ve kasanın yerini aşamaz', () => {
+  const ok = evaluateBuild(rig(), 'Sekizli');
+  assert.deepEqual(ok.issues, []);
+  assert.equal(ok.spec.gpu, 8 * GPUS.find((g) => g.id === 'gpu_l40s')!.units);
+  assert.equal(ok.spec.slots, 4);
+  // Sıradan anakart büyük kasada da dört kartla sınırlıdır.
+  const plain = evaluateBuild({ ...rig(), board: 'b_am5d' }, 'x');
+  assert.match(plain.issues.find((i) => i.part === 'gpu')!.text, /Anakartta 4 ekran kartı yuvası var; 8 tane sığmaz\. Daha çok yuvalı bir GPU anakartı seç\./);
+  assert.equal(evaluateBuild({ ...rig(), board: 'b_am5d', gpuCount: 4 }, 'x').ok, true);
+  // GPU anakartı küçük kasada kasanın yeriyle sınırlıdır.
+  const small = evaluateBuild({ ...rig(), chassis: 'c4u' }, 'x');
+  assert.match(small.issues.find((i) => i.part === 'gpu')!.text, /Kasada 4 ekran kartı yeri var; 8 tane sığmaz\./);
+  assert.equal(small.issues.filter((i) => i.part === 'gpu').length, 1, 'tek açıklama: önce kasa');
+  // On kart: 10 yuvalı anakart ve 10 kartlık kasa birlikte gerekir.
+  const ten = { ...rig(), chassis: 'c5g', board: 'b_am5x', gpuCount: 10, psu: 'psu120' };
+  assert.deepEqual(evaluateBuild(ten, 'x').issues, []);
+  assert.equal(evaluateBuild(ten, 'x').spec.slots, 5);
+  assert.match(evaluateBuild({ ...ten, board: 'b_am5dg' }, 'x').issues.find((i) => i.part === 'gpu')!.text, /Anakartta 8 ekran kartı yuvası var; 10 tane sığmaz/);
+  assert.match(evaluateBuild({ ...ten, gpuCount: 11 }, 'x').issues.find((i) => i.part === 'gpu')!.text, /Kasada 10 ekran kartı yeri var; 11 tane sığmaz/);
+});
+
+test('en ağır ekran kartı kurulumuna yeten güç kaynağı vardır (yedeklisi de); öneri onu bulur', () => {
+  const top = GPUS.reduce((a, b) => (b.powerKw >= a.powerKw ? b : a));
+  const heavy: BuildParts = { chassis: 'c5g', board: 'b_am5x', cpu: 'cpu_am96', cpuCount: 2, ram: 'ram5_64', ramCount: 32, drive: 'hdd16', driveCount: 12, gpu: top.id, gpuCount: 10, psu: 'psu045', cooling: 'cool_liq' };
+  const weak = evaluateBuild(heavy, 'x');
+  assert.ok(weak.loadKw > 9, `on büyük kart ve iki işlemci 9 kW'ı aşar (${weak.loadKw.toFixed(2)})`);
+  const psu = suggestPsu(heavy);
+  assert.ok(psu, 'yeten güç kaynağı var');
+  assert.ok(psu.capacityKw >= 10);
+  assert.equal(evaluateBuild({ ...heavy, psu: psu.id }, 'x').ok, true);
+  const redundant = suggestPsu(heavy, true);
+  assert.ok(redundant?.redundant, 'yedeklisi de var');
+  assert.equal(evaluateBuild({ ...heavy, psu: redundant.id }, 'x').spec.redundantPsu, true);
+  assert.ok(Math.max(...PSUS.map((p) => p.capacityKw)) >= 12);
+});
+
+test('sekiz ekran kartlı sunucu rafa takılır, kapasiteye yansır ve kayıttan aynen döner', () => {
+  const { state, rackId } = withRack(900_000);
+  const built = must(installBuild(state, rackId, rig(), 'Sekizli'));
+  const server = built.objects.find((o) => o.id === rackId)!.servers[0]!;
+  assert.equal(server.spec.gpu, 8 * 14);
+  assert.equal(server.spec.build?.gpuCount, 8);
+  assert.equal(computeSnapshot(built).nominal.gpu, 8 * 14);
+  const loaded = parseSave(serializeSave(built));
+  assert.ok(loaded.ok);
+  assert.deepEqual(loaded.state.objects.find((o) => o.id === rackId)!.servers[0]!.spec, server.spec);
+  // 5U kasa kısa rafa (4 yuva) sığmaz; tam boy rafa sığar.
+  const ten = { ...rig(), chassis: 'c5g', board: 'b_am5x', gpuCount: 10, psu: 'psu120' };
+  const { state: empty, rackId: shortRack } = withRack(900_000);
+  assert.equal(installBuild(empty, shortRack, ten, 'Onlu').ok, false);
+  const tall = must(placeObject(empty, 'rack_l', 6, 3, 0));
+  const tallId = tall.objects.at(-1)!.id;
+  const placed = must(installBuild(tall, tallId, ten, 'Onlu'));
+  assert.equal(placed.objects.find((o) => o.id === tallId)!.servers[0]!.spec.slots, 5);
+});
+
+test('ekran kartı ipucu: kasa ve anakartın sınırını ve bir üstüne nasıl çıkılacağını söyler', () => {
+  assert.equal(gpuCapacity(base()), 2);
+  assert.equal(gpuCapacity({ chassis: 'c1u', board: 'b_am5' }), 0);
+  assert.equal(gpuCapacity({ chassis: 'c4g', board: 'b_am5' }), 4);
+  assert.equal(gpuCapacity({ chassis: 'c4g', board: 'b_am5g' }), 8);
+  assert.equal(gpuCapacity({ chassis: 'c5g', board: 'b_am5x' }), 10);
+  assert.equal(gpuCapacity({ chassis: 'yok', board: 'b_am5x' }), 0);
+  assert.match(gpuHint({ chassis: 'c1u', board: 'b_am5' }), /Bu kasa ekran kartı almaz/);
+  assert.match(gpuHint({ chassis: 'c4g', board: 'b_am5' }), /^En çok 4 ekran kartı: kasa 8 kart alır ama anakartta 4 yuva var\. Daha çoğu için GPU anakartı seç\.$/);
+  assert.match(gpuHint({ chassis: 'c4u', board: 'b_am5g' }), /^En çok 4 ekran kartı: anakartta 8 yuva var ama kasa 4 kart alır\. Daha çoğu için büyük GPU kasası seç\.$/);
+  assert.match(gpuHint({ chassis: 'c2u', board: 'b_am5' }), /^En çok 2 ekran kartı: anakartta 4 yuva var ama kasa 2 kart alır\./);
+  assert.equal(gpuHint({ chassis: 'c4u', board: 'b_am5' }), 'En çok 4 ekran kartı takılır. Daha çoğu için daha çok yuvalı bir GPU anakartı ve daha büyük bir GPU kasası seç.');
+  assert.equal(gpuHint({ chassis: 'c5g', board: 'b_am5x' }), 'En çok 10 ekran kartı takılır.');
+  assert.equal(gpuHint({ chassis: 'yok', board: 'b_am5x' }), '');
 });

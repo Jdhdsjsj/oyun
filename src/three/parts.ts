@@ -147,7 +147,78 @@ function cableParts(): PartSpec[] {
   return parts;
 }
 
-function switchParts(type: 'sw_s' | 'sw_l'): PartSpec[] {
+/**
+ * Ağ cihazlarının görünümü. `rows`: ön yüzdeki yama paneli (ya da hat kartı) sırası; ışıklar da bu sıralara dizilir.
+ * `style`: 'modem' küçük bir ayak üstünde antenli kutu, 'cabinet' yama panelli kabin, 'chassis' dikey hat kartlı omurga kasası.
+ */
+type NetStyle = 'modem' | 'cabinet' | 'chassis';
+const NET_LOOK: Partial<Record<ObjectTypeId, { rows: number; style: NetStyle }>> = {
+  modem: { rows: 1, style: 'modem' },
+  sw_s: { rows: 2, style: 'cabinet' },
+  sw_m: { rows: 3, style: 'cabinet' },
+  sw_l: { rows: 5, style: 'cabinet' },
+  sw_xl: { rows: 6, style: 'cabinet' },
+  sw_40: { rows: 7, style: 'cabinet' },
+  sw_100: { rows: 1, style: 'chassis' },
+};
+const netLook = (type: ObjectTypeId): { rows: number; style: NetStyle } => NET_LOOK[type] ?? { rows: 2, style: 'cabinet' };
+
+const CABLE_COLORS = [COLORS.blue, 0xf2c94c, COLORS.turquoise] as const;
+
+/** Modemin ölçüleri: ayak, raf ve kutu. Işıklar da bunlara göre yerleşir. */
+const MODEM = { shelfY: 0.43, bodyW: 0.5, bodyH: 0.11, bodyD: 0.32 } as const;
+
+function modemParts(): PartSpec[] {
+  const { h } = dims('modem');
+  const top = MODEM.shelfY + MODEM.bodyH;
+  return [
+    { geo: 'box', mat: 'frameDark', size: [0.5, 0.04, 0.4], pos: [0, 0.02, 0] },
+    { geo: 'box', mat: 'frame', size: [0.08, MODEM.shelfY - 0.07, 0.08], pos: [0, 0.04 + (MODEM.shelfY - 0.07) / 2, -0.06] },
+    { geo: 'box', mat: 'frame', size: [0.58, 0.03, 0.4], pos: [0, MODEM.shelfY - 0.015, 0] },
+    // Modem kutusu ve ön yüzündeki ışık şeridi
+    { geo: 'box', mat: 'coolerBody', size: [MODEM.bodyW, MODEM.bodyH, MODEM.bodyD], pos: [0, MODEM.shelfY + MODEM.bodyH / 2, 0] },
+    { geo: 'box', mat: 'glow', size: [MODEM.bodyW - 0.1, 0.012, 0.012], pos: [0, MODEM.shelfY + 0.028, MODEM.bodyD / 2 + 0.004], color: COLORS.blue },
+    // Antenler ve tavana çıkan fiber kablo
+    { geo: 'cyl', mat: 'frameDark', size: [0.024, 0.26, 0.024], pos: [-0.2, top + 0.13, -MODEM.bodyD / 2 + 0.04] },
+    { geo: 'cyl', mat: 'frameDark', size: [0.024, 0.26, 0.024], pos: [0.2, top + 0.13, -MODEM.bodyD / 2 + 0.04] },
+    { geo: 'cyl', mat: 'cable', size: [0.03, h + 0.6 - top, 0.03], pos: [0, top + (h + 0.6 - top) / 2, -MODEM.bodyD / 2 + 0.02], color: 0xf2c94c },
+  ];
+}
+
+function spineParts(type: ObjectTypeId): PartSpec[] {
+  const { w, d, h } = dims(type);
+  const bw = w - 0.2;
+  const bd = d - 0.24;
+  const parts: PartSpec[] = [
+    { geo: 'box', mat: 'frameDark', size: [bw + 0.04, 0.05, bd + 0.04], pos: [0, 0.025, 0] },
+    { geo: 'box', mat: 'panel', size: [0.03, h - 0.09, bd], pos: [-bw / 2 + 0.015, 0.05 + (h - 0.09) / 2, 0] },
+    { geo: 'box', mat: 'panel', size: [0.03, h - 0.09, bd], pos: [bw / 2 - 0.015, 0.05 + (h - 0.09) / 2, 0] },
+    { geo: 'box', mat: 'interior', size: [bw - 0.06, h - 0.09, bd - 0.1], pos: [0, 0.05 + (h - 0.09) / 2, -0.03] },
+    { geo: 'box', mat: 'frame', size: [bw, 0.04, bd], pos: [0, h - 0.02, 0] },
+    { geo: 'box', mat: 'glow', size: [bw - 0.1, 0.014, 0.014], pos: [0, h - 0.05, bd / 2 - 0.012], color: COLORS.turquoise },
+    // Üstte fan çekmecesi, altta güç kaynağı rafı
+    { geo: 'box', mat: 'grille', size: [bw - 0.1, 0.2, 0.05], pos: [0, h - 0.2, bd / 2 - 0.045] },
+    { geo: 'box', mat: 'bezel', size: [bw - 0.1, 0.22, 0.06], pos: [0, 0.2, bd / 2 - 0.05], color: 0x2a3446 },
+  ];
+  // Dikey hat kartları: her birinde renkli bir fiber demeti
+  const cards = 8;
+  const cardH = h - 0.76;
+  const span = bw - 0.16;
+  for (let i = 0; i < cards; i++) {
+    const x = -span / 2 + (i * span) / (cards - 1);
+    parts.push({ geo: 'box', mat: 'bezel', size: [0.062, cardH, 0.06], pos: [x, 0.36 + cardH / 2, bd / 2 - 0.05], color: i % 2 === 0 ? 0x2a3446 : 0x344056 });
+    parts.push({ geo: 'box', mat: 'cable', size: [0.022, cardH - 0.3, 0.03], pos: [x, 0.36 + cardH / 2, bd / 2 - 0.012], color: CABLE_COLORS[i % 3]! });
+  }
+  // Tavandaki kablo tavasına çıkan iki omurga
+  parts.push({ geo: 'cyl', mat: 'cable', size: [0.08, 0.6, 0.08], pos: [-0.12, h + 0.3, -bd / 2 + 0.1], color: COLORS.blue });
+  parts.push({ geo: 'cyl', mat: 'cable', size: [0.08, 0.6, 0.08], pos: [0.12, h + 0.3, -bd / 2 + 0.1], color: COLORS.turquoise });
+  return parts;
+}
+
+function switchParts(type: ObjectTypeId): PartSpec[] {
+  const look = netLook(type);
+  if (look.style === 'modem') return modemParts();
+  if (look.style === 'chassis') return spineParts(type);
   const { w, d, h } = dims(type);
   const bw = w - 0.2;
   const bd = d - 0.24;
@@ -160,11 +231,10 @@ function switchParts(type: 'sw_s' | 'sw_l'): PartSpec[] {
     { geo: 'box', mat: 'glow', size: [bw - 0.1, 0.014, 0.014], pos: [0, h - 0.05, bd / 2 - 0.012], color: COLORS.blue },
   ];
   // Yama panelleri ve renkli kablo demetleri
-  const rows = type === 'sw_l' ? 5 : 2;
-  for (let i = 0; i < rows; i++) {
+  for (let i = 0; i < look.rows; i++) {
     const y = h - 0.2 - i * 0.24;
     parts.push({ geo: 'box', mat: 'bezel', size: [bw - 0.1, 0.09, 0.06], pos: [0, y, bd / 2 - 0.05], color: 0x2a3446 });
-    parts.push({ geo: 'box', mat: 'cable', size: [bw - 0.24, 0.05, 0.03], pos: [0, y - 0.1, bd / 2 - 0.06], color: [COLORS.blue, 0xf2c94c, COLORS.turquoise][i % 3]! });
+    parts.push({ geo: 'box', mat: 'cable', size: [bw - 0.24, 0.05, 0.03], pos: [0, y - 0.1, bd / 2 - 0.06], color: CABLE_COLORS[i % 3]! });
   }
   // Tavandaki kablo tavasına çıkan omurga
   parts.push({ geo: 'cyl', mat: 'cable', size: [0.07, 0.6, 0.07], pos: [0, h + 0.3, -bd / 2 + 0.1], color: COLORS.blue });
@@ -264,19 +334,31 @@ function pumpParts(): PartSpec[] {
 }
 
 /** Güvenlik duvarı: koyu kabin, kırmızı ön panel ve durum ışıkları. */
-function firewallParts(): PartSpec[] {
-  const { w, d, h } = dims('firewall');
+/** Güvenlik duvarının ön yüzündeki kat sayısı: büyük modelde üç kat. */
+const firewallRows = (type: ObjectTypeId): number => (type === 'firewall_l' ? 3 : 1);
+const FIREWALL_PITCH = 0.52;
+
+function firewallParts(type: ObjectTypeId): PartSpec[] {
+  const { w, d, h } = dims(type);
   const bw = w - 0.2;
   const bd = d - 0.24;
-  return [
+  const rows = firewallRows(type);
+  const parts: PartSpec[] = [
     { geo: 'box', mat: 'frameDark', size: [bw + 0.04, 0.06, bd + 0.04], pos: [0, 0.03, 0] },
     { geo: 'box', mat: 'pduBody', size: [bw, h - 0.06, bd], pos: [0, 0.06 + (h - 0.06) / 2, 0] },
-    { geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, h - 0.2, bd / 2 + 0.004], color: 0x8f2f2a },
-    { geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, h - 0.46, bd / 2 + 0.004], color: 0x1f2838 },
-    { geo: 'box', mat: 'grille', size: [bw - 0.08, 0.26, 0.02], pos: [0, 0.26, bd / 2 + 0.004] },
-    { geo: 'box', mat: 'glow', size: [bw - 0.12, 0.022, 0.012], pos: [0, h - 0.33, bd / 2 + 0.012], color: COLORS.amber },
-    { geo: 'box', mat: 'frame', size: [bw, 0.03, bd], pos: [0, h - 0.015, 0] },
   ];
+  for (let r = 0; r < rows; r++) {
+    const top = h - r * FIREWALL_PITCH;
+    parts.push({ geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, top - 0.2, bd / 2 + 0.004], color: 0x8f2f2a });
+    // Koyu panel alttaki ızgaranın üstünde kalıyorsa çizilir.
+    if (top - 0.56 > 0.42) parts.push({ geo: 'box', mat: 'bezel', size: [bw - 0.08, 0.2, 0.02], pos: [0, top - 0.46, bd / 2 + 0.004], color: 0x1f2838 });
+  }
+  parts.push({ geo: 'box', mat: 'grille', size: [bw - 0.08, 0.26, 0.02], pos: [0, 0.26, bd / 2 + 0.004] });
+  for (let r = 0; r < rows; r++) {
+    parts.push({ geo: 'box', mat: 'glow', size: [bw - 0.12, 0.022, 0.012], pos: [0, h - r * FIREWALL_PITCH - 0.33, bd / 2 + 0.012], color: COLORS.amber });
+  }
+  parts.push({ geo: 'box', mat: 'frame', size: [bw, 0.03, bd], pos: [0, h - 0.015, 0] });
+  return parts;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -368,7 +450,27 @@ function pduDetail(type: 'pdu_s' | 'pdu_l'): PartSpec[] {
   return parts;
 }
 
-function switchDetail(type: 'sw_s' | 'sw_l'): PartSpec[] {
+function modemDetail(): PartSpec[] {
+  const top = MODEM.shelfY + MODEM.bodyH;
+  const back = -MODEM.bodyD / 2;
+  const parts: PartSpec[] = [
+    // Üçüncü anten, üst havalandırma ve koyu ön çerçeve
+    { geo: 'cyl', mat: 'frameDark', size: [0.024, 0.26, 0.024], pos: [0, top + 0.13, back + 0.04] },
+    { geo: 'box', mat: 'grille', size: [0.3, 0.008, 0.16], pos: [0, top + 0.004, 0.02] },
+    { geo: 'box', mat: 'bezel', size: [MODEM.bodyW, 0.03, 0.012], pos: [0, MODEM.shelfY + 0.085, MODEM.bodyD / 2 + 0.004], color: DARK },
+    // Ayaktaki fiber ek kutusu
+    { geo: 'box', mat: 'bezel', size: [0.16, 0.1, 0.05], pos: [0, 0.2, 0.005], color: COLORS.silver },
+  ];
+  // Arkadan rafın altına inen dört ağ kablosu
+  for (let i = 0; i < 4; i++) {
+    parts.push({ geo: 'box', mat: 'cable', size: [0.026, MODEM.shelfY - 0.1, 0.026], pos: [-0.15 + i * 0.1, 0.07 + (MODEM.shelfY - 0.1) / 2, back - 0.02], color: [COLORS.blue, 0xf2c94c, COLORS.turquoise, COLORS.green][i]! });
+  }
+  return parts;
+}
+
+function switchDetail(type: ObjectTypeId): PartSpec[] {
+  const look = netLook(type);
+  if (look.style === 'modem') return modemDetail();
   const { w, d, h } = dims(type);
   const bw = w - 0.2;
   const bd = d - 0.24;
@@ -383,6 +485,15 @@ function switchDetail(type: 'sw_s' | 'sw_l'): PartSpec[] {
     { geo: 'box', mat: 'grille', size: [bw - 0.2, 0.014, bd - 0.2], pos: [0, h + 0.007, 0] },
     { geo: 'cyl', mat: 'cable', size: [0.05, 0.6, 0.05], pos: [0.1, h + 0.3, -bd / 2 + 0.1], color: 0xf2c94c },
   ];
+  if (look.style === 'chassis') {
+    // Omurga kasası: hat kartlarının çıkarma kolları ve fan çekmecesinin tutamakları
+    const span = bw - 0.16;
+    for (let i = 0; i < 8; i++) parts.push({ geo: 'box', mat: 'bezel', size: [0.04, 0.03, 0.02], pos: [-span / 2 + (i * span) / 7, 0.4, front + 0.004], color: COLORS.silver });
+    for (const x of [-0.2, 0.2]) parts.push({ geo: 'box', mat: 'bezel', size: [0.1, 0.02, 0.02], pos: [x, h - 0.2, front + 0.004], color: COLORS.silver });
+  } else if (look.rows >= 6) {
+    // Büyük kabinler: sıraların arasında yatay kablo düzenleyicileri
+    for (let i = 0; i + 1 < look.rows; i += 2) parts.push({ geo: 'box', mat: 'frame', size: [bw - 0.14, 0.02, 0.03], pos: [0, h - 0.2 - i * 0.24 - 0.165, front - 0.01] });
+  }
   return parts;
 }
 
@@ -471,16 +582,19 @@ function pumpDetail(): PartSpec[] {
   ];
 }
 
-function firewallDetail(): PartSpec[] {
-  const { w, d, h } = dims('firewall');
+function firewallDetail(type: ObjectTypeId): PartSpec[] {
+  const { w, d, h } = dims(type);
   const bw = w - 0.2;
   const bd = d - 0.24;
   const face = bd / 2 + 0.006;
-  return [
-    { geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [-bw / 2 + 0.05, h - 0.33, face + 0.008], color: COLORS.silver },
-    { geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [bw / 2 - 0.05, h - 0.33, face + 0.008], color: COLORS.silver },
-    { geo: 'cyl', mat: 'cable', size: [0.05, 0.5, 0.05], pos: [0, h + 0.25, -bd / 2 + 0.1], color: 0xc8362e },
-  ];
+  const parts: PartSpec[] = [];
+  for (let r = 0; r < firewallRows(type); r++) {
+    const y = h - r * FIREWALL_PITCH - 0.33;
+    parts.push({ geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [-bw / 2 + 0.05, y, face + 0.008], color: COLORS.silver });
+    parts.push({ geo: 'box', mat: 'bezel', size: [0.02, 0.14, 0.03], pos: [bw / 2 - 0.05, y, face + 0.008], color: COLORS.silver });
+  }
+  parts.push({ geo: 'cyl', mat: 'cable', size: [0.05, 0.5, 0.05], pos: [0, h + 0.25, -bd / 2 + 0.1], color: 0xc8362e });
+  return parts;
 }
 
 function cableDetail(): PartSpec[] {
@@ -496,14 +610,14 @@ function detailParts(type: ObjectTypeId): PartSpec[] {
   if (type === 'cool_s') return smallCoolerDetail();
   if (type === 'cool_l') return largeCoolerDetail();
   if (type === 'pdu_s' || type === 'pdu_l') return pduDetail(type);
-  if (type === 'sw_s' || type === 'sw_l') return switchDetail(type);
+  if (OBJECTS[type].kind === 'switch') return switchDetail(type);
   if (type === 'ups') return upsDetail();
   if (type === 'gen') return generatorDetail();
   if (type === 'desk') return deskDetail();
   if (type === 'fire_sup') return suppressionDetail();
   if (type === 'camera') return cameraDetail();
   if (type === 'pump') return pumpDetail();
-  if (type === 'firewall') return firewallDetail();
+  if (OBJECTS[type].kind === 'firewall') return firewallDetail(type);
   return cableDetail();
 }
 
@@ -514,14 +628,14 @@ function baseParts(type: ObjectTypeId): PartSpec[] {
   if (type === 'cool_s') return smallCoolerParts();
   if (type === 'cool_l') return largeCoolerParts();
   if (type === 'pdu_s' || type === 'pdu_l') return pduParts(type);
-  if (type === 'sw_s' || type === 'sw_l') return switchParts(type);
+  if (OBJECTS[type].kind === 'switch') return switchParts(type);
   if (type === 'ups') return upsParts();
   if (type === 'gen') return generatorParts();
   if (type === 'desk') return deskParts();
   if (type === 'fire_sup') return suppressionParts();
   if (type === 'camera') return cameraParts();
   if (type === 'pump') return pumpParts();
-  if (type === 'firewall') return firewallParts();
+  if (OBJECTS[type].kind === 'firewall') return firewallParts(type);
   return cableParts();
 }
 
@@ -608,11 +722,23 @@ export function statusLeds(type: ObjectTypeId): readonly LedSpec[] {
     const span = w - 0.12 - 0.3;
     return [-1, 0, 1].map((i) => ({ pos: [(i * span) / 2.6, h - 0.26, z] as const, size: [0.07, 0.07, 0.012] as const }));
   }
-  if (type === 'sw_s' || type === 'sw_l') {
+  if (OBJECTS[type].kind === 'switch') {
     const { w, d, h } = dims(type);
-    const rows = type === 'sw_l' ? 5 : 2;
+    const look = netLook(type);
+    if (look.style === 'modem') {
+      // Modemin ön yüzünde dört bağlantı ışığı
+      return [0, 1, 2, 3].map((i) => ({ pos: [-0.12 + i * 0.08, MODEM.shelfY + 0.06, MODEM.bodyD / 2 + 0.006] as const, size: [0.03, 0.022, 0.012] as const }));
+    }
+    if (look.style === 'chassis') {
+      // Omurga kasası: fan çekmecesinin altında bir sıra, güç rafının üstünde bir sıra
+      const out: LedSpec[] = [];
+      for (const y of [h - 0.345, 0.335]) {
+        for (let i = 0; i < 6; i++) out.push({ pos: [-(w - 0.44) / 2 + (i * (w - 0.44)) / 5, y, (d - 0.24) / 2 - 0.016], size: [0.03, 0.022, 0.012] });
+      }
+      return out;
+    }
     const out: LedSpec[] = [];
-    for (let r = 0; r < rows; r++) {
+    for (let r = 0; r < look.rows; r++) {
       for (let i = 0; i < 6; i++) out.push({ pos: [-(w - 0.44) / 2 + (i * (w - 0.44)) / 5, h - 0.19 - r * 0.24, (d - 0.24) / 2 - 0.016], size: [0.03, 0.022, 0.012] });
     }
     return out;
@@ -625,8 +751,8 @@ export function statusLeds(type: ObjectTypeId): readonly LedSpec[] {
     const { d } = dims('gen');
     return [{ pos: [0.38, 1.04, (d - 0.16) / 2 - 0.008], size: [0.08, 0.05, 0.012] }, { pos: [0.6, 1.04, (d - 0.16) / 2 - 0.008], size: [0.08, 0.05, 0.012] }];
   }
-  if (type === 'firewall') {
-    const { w, d, h } = dims('firewall');
+  if (OBJECTS[type].kind === 'firewall') {
+    const { w, d, h } = dims(type);
     return [0, 1, 2, 3, 4].map((i) => ({ pos: [-(w - 0.44) / 2 + (i * (w - 0.44)) / 4, h - 0.2, (d - 0.24) / 2 + 0.018] as const, size: [0.035, 0.03, 0.012] as const }));
   }
   if (type === 'fire_sup') return [{ pos: [0.09, 0.58, 0.245], size: [0.04, 0.04, 0.012] }];

@@ -6,8 +6,9 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildCpuCount, CABLE_IDS, fullAssembly, requiredCables, type Assembly, type CableId } from '../sim/build';
-import { BOARDS, CHASSIS, COOLINGS, CPUS, DRIVES, PSUS, type BuildParts } from '../sim/catalog';
+import { buildCpuCount, CABLE_IDS, fullAssembly, gpuCapacity, requiredCables, type Assembly, type CableId } from '../sim/build';
+import { BOARDS, CHASSIS, COOLINGS, CPUS, DRIVES, GPUS, PSUS, type BuildParts } from '../sim/catalog';
+import { BOARD_CENTER, BOARD_SIZE, CHASSIS_BOX, DRIVE_ROW, GPU_BRAND_COLOR, gpuBays } from './assembly-layout';
 
 export type SlotKind = 'ram' | 'drive' | 'gpu' | 'board' | 'cpu' | 'psu' | 'cable';
 
@@ -170,8 +171,8 @@ export class AssemblyView {
     if (!chassis || !board) return;
     const prev = this.previous;
     this.previous = { ram: build.ramCount, drive: build.driveCount, gpu: build.gpuCount, board: assembly.board, cpu: assembly.cpu, cpus: buildCpuCount(build), psu: assembly.psu, cables: [...assembly.cables] };
-    const W = 4.6, D = 6.8, H = 0.42 + chassis.slots * 0.3;
-    const BX = -0.45, BZ = -0.35; // Anakartın merkezi
+    const W = CHASSIS_BOX.w, D = CHASSIS_BOX.d, H = 0.42 + chassis.slots * 0.3;
+    const BX = BOARD_CENTER.x, BZ = BOARD_CENTER.z; // Anakartın merkezi
     const metal = this.mat('metal', C.metal, { metal: 0.7, rough: 0.4 });
     const dark = this.mat('dark', C.metalDark, { metal: 0.5 });
     const empty = this.mat('empty', C.empty, { opacity: 0.3 });
@@ -192,9 +193,9 @@ export class AssemblyView {
     const cpu = CPUS.find((c) => c.id === build.cpu);
     const cooling = COOLINGS.find((c) => c.id === build.cooling);
     if (!assembly.board) {
-      this.slot('board', 0, false, ghost, [3.2, 0.06, 2.7], [BX, 0.09, BZ], false);
+      this.slot('board', 0, false, ghost, [BOARD_SIZE.w, 0.06, BOARD_SIZE.d], [BX, 0.09, BZ], false);
     } else {
-      this.slot('board', 0, true, this.mat('pcb', C.pcb, { rough: 0.8, metal: 0.1 }), [3.2, 0.04, 2.7], [BX, 0.09, BZ], false, boardGroup);
+      this.slot('board', 0, true, this.mat('pcb', C.pcb, { rough: 0.8, metal: 0.1 }), [BOARD_SIZE.w, 0.04, BOARD_SIZE.d], [BX, 0.09, BZ], false, boardGroup);
       // İşlemci yuvaları: tek yuva ortada; iki yuva arka arkaya; dört yuva ikişerli iki sıra (küçültülmüş).
       const sockets = Math.max(1, board.cpuSockets);
       const cpuCount = Math.min(sockets, buildCpuCount(build));
@@ -275,19 +276,22 @@ export class AssemblyView {
       const row = Math.floor(i / cols);
       const filled = i < build.driveCount;
       const bh = Math.min(0.24, (H - 0.14) / rows - 0.03);
-      this.slot('drive', i, filled, filled ? driveMat : empty, [bw - 0.06, bh, 0.9], [cx, 0.1 + bh / 2 + row * (bh + 0.03), D / 2 - 0.6], filled && !!prev && i >= prev.drive);
+      this.slot('drive', i, filled, filled ? driveMat : empty, [bw - 0.06, bh, DRIVE_ROW.d], [cx, 0.1 + bh / 2 + row * (bh + 0.03), DRIVE_ROW.z], filled && !!prev && i >= prev.drive);
     }
-    // Ekran kartı yuvaları: sağ arka
+    // Ekran kartı yuvaları: anakartın sağındaki şerit. Yuva sayısı kasanın yeri ile anakartın yuvalarının küçüğüdür;
+    // dört yuvaya kadar ikişerli iki sıra, çok kartlı kasada arkadan öne tek sıra. Şeridin rengi üreticiyi gösterir.
     const gpuMat = this.mat('gpu', C.gpu, { metal: 0.6 });
-    for (let i = 0; i < chassis.gpuBays; i++) {
+    const gpuPart = GPUS.find((g) => g.id === build.gpu);
+    const glow = gpuPart ? GPU_BRAND_COLOR[gpuPart.brand] : C.gpuGlow;
+    for (const [i, bay] of gpuBays(gpuCapacity(build)).entries()) {
       const filled = i < build.gpuCount && build.gpu !== null;
-      const gx = 1.45 + (i % 2) * 0.46;
-      const gz = -1.9 + Math.floor(i / 2) * 1.75;
       const gh = filled ? Math.min(H - 0.14, 0.72) : 0.07;
-      const mesh = this.slot('gpu', i, filled, filled ? gpuMat : empty, [0.34, gh, 1.6], [gx, 0.1 + gh / 2, gz], filled && !!prev && i >= prev.gpu);
+      const mesh = this.slot('gpu', i, filled, filled ? gpuMat : empty, [bay.w, gh, bay.d], [bay.x, 0.1 + gh / 2, bay.z], filled && !!prev && i >= prev.gpu);
       if (filled) {
-        const strip = new THREE.Mesh(this.box, this.mat('gpuGlow', C.gpuGlow, { emissive: C.gpuGlow }));
-        strip.scale.set(1.04, 0.08, 0.9);
+        const strip = new THREE.Mesh(this.box, this.mat(`gpuGlow-${glow}`, glow, { emissive: glow }));
+        // Şerit kartın uzun kenarı boyunca uzanır.
+        if (bay.w > bay.d) strip.scale.set(0.9, 0.08, 1.04);
+        else strip.scale.set(1.04, 0.08, 0.9);
         strip.position.set(0, 0.42, 0);
         mesh.add(strip);
       }

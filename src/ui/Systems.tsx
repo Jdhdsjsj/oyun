@@ -6,7 +6,7 @@ import { CONFIG, OBJECTS, ROOMS } from '../sim/config';
 import { usedSlots } from '../sim/capacity';
 import { dayOf, objectLabel, type Snapshot } from '../sim/engine';
 import { PART_EFFECT, PART_KINDS, PART_LABEL, incidentText, readingFlags, replaceCost, serverReadings } from '../sim/faults';
-import { clock, duration, kw, money, num, percent, temp } from '../sim/format';
+import { clock, duration, kw, money, num, percent, speed, temp } from '../sim/format';
 import type { GameState, Incident, PartKind, PlacedObject, ServerUnit } from '../sim/types';
 import { IconCheck, IconPower, IconSnow, IconWarn, IconWrench } from './icons';
 import { Meter, Modal, Row } from './common';
@@ -34,15 +34,15 @@ export function NetworkModal({ state, snap, actions, onClose }: Props): ReactEle
             <Row label="Müşterilere sunulan hız" tone={ratio > 1 ? 'danger' : 'neutral'}>{num(net.capacityMbps)} Mbps</Row>
             <Row label="Sözleşmelerin istediği">{num(snap.demand.net)} Mbps</Row>
             <Row label="İnternet hattı">{net.planId ? `${num(net.ispMbps)} Mbps` : net.legacy ? `Yerleşik hat · ${CONFIG.network.legacyMbps} Mbps` : 'Yok'}</Row>
-            <Row label="Anahtarların toplam hızı">{num(net.switchMbps)} Mbps</Row>
+            <Row label="Ağ cihazlarının toplam hızı">{num(net.switchMbps)} Mbps</Row>
           </dl>
           <Meter value={Math.min(1, ratio)} tone={ratio > 1 ? 'danger' : ratio > 0.85 ? 'warn' : 'accent'} label="Ağ kullanımı" text={`${num(snap.demand.net)} / ${num(net.capacityMbps)} Mbps`} />
-          <p className="note">Sunulan hız, internet hattı ile kullanılan anahtarların hızından küçük olanıdır. Raflar en yakın boş anahtar girişine kendiliğinden bağlanır; kablolar tavandan görünür.</p>
+          <p className="note">Sunulan hız, internet hattı ile kullanılan ağ cihazlarının (modem, anahtar) toplam hızından küçük olanıdır. Raflar en yakın boş girişe kendiliğinden bağlanır; kablolar tavandan görünür.</p>
           {snap.netProblem && <p className="callout tone-warn" role="status"><IconWarn /><span>{snap.netProblem}</span></p>}
 
-          <h3 className="sub">Anahtarlar</h3>
+          <h3 className="sub">Ağ cihazları</h3>
           {net.switches.length === 0 ? (
-            <p className="empty">{net.legacy ? 'Eski kayıttan gelen tesis yerleşik hattı kullanıyor. Daha fazla hız için anahtar yerleştir ve bir tarife seç.' : 'Henüz anahtar yok. Satın al panelinden “Ağ” bölümüne bak.'}</p>
+            <p className="empty">{net.legacy ? 'Eski kayıttan gelen tesis yerleşik hattı kullanıyor. Daha fazla hız için anahtar yerleştir ve bir tarife seç.' : 'Henüz ağ cihazı yok. Satın al panelinden “Ağ” bölümüne bak: modem ya da anahtar yerleştir.'}</p>
           ) : (
             <ul className="plain">
               {net.switches.map((sw) => {
@@ -50,7 +50,7 @@ export function NetworkModal({ state, snap, actions, onClose }: Props): ReactEle
                 return (
                   <li key={sw.id} className="line">
                     <button type="button" className="linkish" onClick={() => { actions.select(sw.id); onClose(); }}>{obj ? objectLabel(obj).replace(OBJECTS[obj.type].name, objectDisplayName(obj.type, OBJECTS[obj.type].name, state.settings.realNames)) : 'Anahtar'}</button>
-                    <span>{sw.used} / {sw.ports} giriş · {num(sw.mbps)} Mbps{obj && !obj.enabled ? ' · kapalı' : ''}</span>
+                    <span>{sw.used} / {sw.ports} giriş · {speed(sw.mbps)}</span>
                   </li>
                 );
               })}

@@ -31,6 +31,13 @@ export function num(value: number, digits = 0): string {
   return safe(value).toLocaleString(TR, { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
+/** Ağ hızı: 1.000 Mbps altı "500 Mbps", üstü "2,5 Gbps" / "100 Gbps". */
+export function speed(mbps: number): string {
+  const v = Math.max(0, safe(mbps));
+  if (v < 1000) return `${num(v)} Mbps`;
+  return `${num(v / 1000, 1)} Gbps`;
+}
+
 export function clock(minuteOfDay: number): string {
   const m = Math.max(0, Math.floor(safe(minuteOfDay))) % 1440;
   const hh = String(Math.floor(m / 60)).padStart(2, '0');

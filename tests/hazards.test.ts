@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONFIG, HAZARDS, OBJECTS, STAFF, STAFF_ROLES, TICKS_PER_DAY } from '../src/sim/config';
+import { ISP_PLANS } from '../src/sim/catalog';
+import { CONFIG, HAZARDS, OBJECTS, STAFF, STAFF_ROLES, TICKS_PER_DAY, type ObjectDef } from '../src/sim/config';
 import { hireStaff, placeObject, setIspPlan, setSettings, setStaffShift } from '../src/sim/actions';
 import { computeSnapshot, createNewGame, runTicks } from '../src/sim/engine';
-import { beginHazard, HAZARD_LABEL, type HazardNotice, type HazardTarget } from '../src/sim/hazards';
+import { beginHazard, ddosResidualMbps, HAZARD_LABEL, type HazardNotice, type HazardTarget } from '../src/sim/hazards';
 import { createRng } from '../src/sim/rng';
 import { parseSave, serializeSave } from '../src/sim/save';
 import type { GameState, HazardKind } from '../src/sim/types';
@@ -312,4 +313,28 @@ test('felaket durumu kayıtta korunur; felaket bilgisi olmayan eski kayıt yeni 
   broken.state.hazards = { nextAt: 'yarın', nextKind: 'uzaylı', active: { kind: 'yangin', objectId: 999999, startMinute: 0, endMinute: 5 } };
   const fixed = parseSave(JSON.stringify(broken));
   assert.ok(fixed.ok && fixed.state.hazards.active === null, 'silinmiş nesneye bağlı felaket kapanır');
+});
+
+test('kurumsal güvenlik duvarı: 20 Gbps süzer; 100 Gbps hattaki en büyük saldırıyı korumalı tarifeyle birlikte karşılar', () => {
+  const small: ObjectDef = OBJECTS.firewall;
+  const big: ObjectDef = OBJECTS.firewall_l;
+  assert.equal(big.kind, 'firewall');
+  assert.equal(big.scrubMbps, 20_000);
+  assert.ok(big.price > small.price * 5 && big.price / big.scrubMbps! < small.price / small.scrubMbps!, 'pahalıdır ama süzdüğü Mbps başına ucuzdur');
+  assert.match(big.desc, /20 Gbps/);
+  const worst = 100_000 * HAZARDS.ddos.maxScale;
+  const attack = (plan: string, walls: number): number => {
+    let s: GameState = must(setIspPlan({ ...createNewGame(8), money: 5_000_000 }, plan));
+    for (let i = 0; i < walls; i++) s = must(placeObject(s, 'firewall_l', i, 0, 0));
+    s.hazards.active = { kind: 'ddos', roomId: null, objectId: null, startMinute: 0, endMinute: 600, mitigated: false, mbps: worst };
+    return ddosResidualMbps(s, s.objects);
+  };
+  const plain = ISP_PLANS.find((p) => p.mbps === 100_000 && !p.scrubMbps && p.setupFee > 0)!.id;
+  const shielded = ISP_PLANS.find((p) => p.mbps === 100_000 && (p.scrubMbps ?? 0) > 0)!.id;
+  assert.equal(attack(plain, 0), worst, 'korumasız hatta saldırının tamamı gelir');
+  assert.equal(attack(plain, 8), 0, 'sekiz kurumsal güvenlik duvarı en büyük saldırıyı süzer');
+  assert.equal(attack(shielded, 3), 0, 'korumalı tarife ve üç kurumsal güvenlik duvarı yeter');
+  assert.ok(attack(shielded, 0) > 0 && attack(shielded, 0) < worst);
+  // Yalnızca sunucu salonlarına kurulur.
+  assert.equal(placeObject({ ...createNewGame(8), money: 500_000 }, 'firewall_l', 12, 2, 0).ok, false);
 });

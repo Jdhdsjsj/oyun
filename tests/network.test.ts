@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ISP_PLANS, ISP_PROVIDERS } from '../src/sim/catalog';
+import { ISP_PLANS, ISP_PROVIDERS, OBJECT_NAMES } from '../src/sim/catalog';
 import { ddosResidualMbps } from '../src/sim/hazards';
-import { CONFIG, OBJECTS, TICKS_PER_DAY } from '../src/sim/config';
-import { placeObject, setIspPlan } from '../src/sim/actions';
+import { CONFIG, OBJECT_IDS, OBJECTS, TICKS_PER_DAY, type ObjectDef, type ObjectTypeId } from '../src/sim/config';
+import { speed } from '../src/sim/format';
+import { placeObject, removeObject, setIspPlan } from '../src/sim/actions';
 import { computeSnapshot, createNewGame, runTicks } from '../src/sim/engine';
 import { networkSummary } from '../src/sim/network';
 import type { GameState } from '../src/sim/types';
@@ -158,4 +159,115 @@ test('saldırı korumalı tarife DDoS trafiğini güvenlik duvarı olmadan da s�
   assert.equal(attack(plain.id, size), size, 'korumasız hatta saldırının tamamı gelir');
   assert.equal(attack(shielded.id, size), 300, 'korumalı hat kendi payını süzer');
   assert.equal(attack(shielded.id, shielded.scrubMbps! - 50), 0, 'küçük saldırı tümüyle süzülür');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Ağ cihazı çeşitliliği (modemden omurga anahtarına) ve 100 Gbps
+// ---------------------------------------------------------------------------------------------
+
+const NET_DEVICES = OBJECT_IDS.filter((id) => OBJECTS[id].kind === 'switch');
+const netDef = (id: ObjectTypeId): { ports: number; mbps: number; price: number; powerKw: number; maintenance: number; name: string } => {
+  const def: ObjectDef = OBJECTS[id];
+  return { ports: def.ports ?? 0, mbps: def.mbps ?? 0, price: def.price, powerKw: def.powerKw ?? 0, maintenance: def.maintenance, name: def.name };
+};
+
+test('ağ cihazları: en az yedi model, modemden 100 Gbps omurga anahtarına; eski iki anahtar aynı kalır', () => {
+  assert.ok(NET_DEVICES.length >= 7, `en az yedi ağ cihazı (${NET_DEVICES.length})`);
+  assert.deepEqual([OBJECTS.sw_s.ports, OBJECTS.sw_s.mbps, OBJECTS.sw_s.price], [8, 1000, 1200]);
+  assert.deepEqual([OBJECTS.sw_l.ports, OBJECTS.sw_l.mbps, OBJECTS.sw_l.price], [24, 10000, 4800]);
+  const list = NET_DEVICES.map((id) => ({ id, ...netDef(id) })).sort((a, b) => a.mbps - b.mbps);
+  assert.equal(new Set(list.map((d) => d.mbps)).size, list.length, 'her cihazın hızı farklı');
+  assert.equal(list.at(-1)!.mbps, 100_000, 'en hızlı cihaz 100 Gbps');
+  assert.ok(list[0]!.mbps < 1000, 'en küçük cihaz 1 Gbps altında');
+  assert.match(list[0]!.name, /Modem/, 'en küçük cihaz modemdir');
+  assert.ok(list[0]!.price < OBJECTS.sw_s.price / 2, 'modem en ucuz anahtarın yarısından ucuz');
+  for (const d of list) {
+    assert.ok(d.ports >= 2 && d.mbps > 0 && d.price > 0 && d.powerKw > 0 && d.maintenance > 0, d.id);
+    assert.equal(OBJECTS[d.id].w, 1);
+    assert.equal(OBJECTS[d.id].d, 1);
+    assert.match(OBJECTS[d.id].desc, new RegExp(`${d.ports} rafı`), `${d.id}: açıklama raf sayısını söyler`);
+    const names = OBJECT_NAMES[d.id];
+    assert.ok(names && names.real.length > 8 && names.fict === d.name, `${d.id}: gerçek ve kurgusal ad`);
+    assert.doesNotMatch(names.fict, /Cisco|Arista|Juniper|MikroTik|Zyxel|NVIDIA/);
+  }
+  assert.equal(new Set(list.map((d) => OBJECT_NAMES[d.id]!.real)).size, list.length);
+  // Büyüdükçe: daha çok raf, daha pahalı, daha çok elektrik ve bakım; Mbps başına ucuzlar, raf girişi başına pahalanır.
+  for (let i = 1; i < list.length; i++) {
+    const a = list[i - 1]!, b = list[i]!;
+    assert.ok(b.ports > a.ports && b.price > a.price && b.powerKw > a.powerKw && b.maintenance > a.maintenance, `${a.id} → ${b.id}`);
+    assert.ok(b.price / b.mbps < a.price / a.mbps, `${a.id} → ${b.id}: Mbps başına ucuzlar`);
+    assert.ok(b.price / b.ports > a.price / a.ports, `${a.id} → ${b.id}: raf girişi başına pahalanır`);
+    assert.ok(OBJECTS[b.id].height >= OBJECTS[a.id].height, `${a.id} → ${b.id}: daha yüksek kabin`);
+  }
+});
+
+test('modem dört rafı bağlar ve hızı 300 Mbps ile sınırlar; beşinci raf bağlantısız kalır', () => {
+  const modem = NET_DEVICES.find((id) => /Modem/.test(OBJECTS[id].name))!;
+  assert.deepEqual([netDef(modem).ports, netDef(modem).mbps], [4, 300]);
+  let s: GameState = calm({ ...createNewGame(4), money: 900_000 });
+  s = must(placeObject(s, modem, 0, 0, 0));
+  for (let i = 0; i < 5; i++) s = must(placeObject(s, 'rack_s', 2 + i, 3, 0));
+  s = must(setIspPlan(s, 'isp_m'));
+  const snap = computeSnapshot(s);
+  assert.equal(snap.net.switches[0]!.used, 4);
+  assert.equal(snap.net.unconnected.length, 1);
+  assert.equal(snap.net.capacityMbps, 300, '1 Gbps tarifede modem darboğaz olur');
+  assert.match(snap.netProblem ?? '', /1 raf ağa bağlı değil/);
+  // Modem her sunucu salonuna kurulur, enerji odasına kurulmaz.
+  assert.equal(placeObject(s, modem, 12, 2, 0).ok, false);
+});
+
+test('100 Gbps: omurga anahtarı ile 100 Gbps tarife birlikte 100.000 Mbps sunar; küçük olan sınırlar', () => {
+  const spine = NET_DEVICES.find((id) => netDef(id).mbps === 100_000)!;
+  const plan = ISP_PLANS.find((p) => p.mbps === 100_000 && !p.scrubMbps && p.setupFee > 0)!;
+  let s: GameState = calm({ ...createNewGame(4), money: 2_000_000 });
+  s = must(placeObject(s, 'rack_s', 4, 4, 0));
+  s = must(placeObject(s, 'sw_l', 2, 4, 0));
+  s = must(setIspPlan(s, plan.id));
+  assert.equal(computeSnapshot(s).net.capacityMbps, 10_000, '10 Gbps anahtar 100 Gbps hattı sınırlar');
+  const core = s.objects.find((o) => o.type === 'sw_l')!.id;
+  s = must(removeObject(s, core));
+  s = must(placeObject(s, spine, 2, 4, 0));
+  const snap = computeSnapshot(s);
+  assert.equal(snap.net.capacityMbps, 100_000);
+  assert.equal(snap.dailyInternet, plan.dailyCost);
+  assert.equal(computeSnapshot(must(setIspPlan(s, 'isp_l'))).net.capacityMbps, 10_000, 'hat küçükse hat sınırlar');
+  // 64 raf tek cihaza bağlanır.
+  assert.ok(netDef(spine).ports >= 64);
+});
+
+test('internet tarifeleri: en hızlısı 100 Gbps; 25, 40 ve 100 Gbps basamakları, kurulumsuz ve korumalı seçenekleriyle', () => {
+  assert.equal(Math.max(...ISP_PLANS.map((p) => p.mbps)), 100_000);
+  for (const mbps of [25_000, 40_000, 100_000]) assert.ok(ISP_PLANS.some((p) => p.mbps === mbps), `${mbps} Mbps tarife`);
+  for (const mbps of [25_000, 100_000]) {
+    const tier = ISP_PLANS.filter((p) => p.mbps === mbps);
+    const plain = tier.find((p) => !p.scrubMbps && p.setupFee > 0)!;
+    const flexible = tier.find((p) => p.setupFee === 0)!;
+    const shielded = tier.find((p) => (p.scrubMbps ?? 0) > 0)!;
+    assert.ok(plain && flexible && shielded, `${mbps}: standart, kurulumsuz ve korumalı tarife`);
+    assert.ok(flexible.dailyCost > plain.dailyCost, 'kurulumsuz tarifenin günlüğü pahalıdır');
+    assert.ok(shielded.dailyCost > plain.dailyCost && shielded.scrubMbps! >= mbps, 'korumalı tarife pahalıdır ve hattı kadar saldırı süzer');
+  }
+  // Standart tarifelerde Mbps başına günlük ücret hız arttıkça düşer.
+  const standard = ISP_PLANS.filter((p) => p.provider === 'anadolu').sort((a, b) => a.mbps - b.mbps);
+  assert.equal(standard.at(-1)!.mbps, 100_000);
+  for (let i = 1; i < standard.length; i++) {
+    assert.ok(standard[i]!.dailyCost / standard[i]!.mbps < standard[i - 1]!.dailyCost / standard[i - 1]!.mbps, `${standard[i - 1]!.id} → ${standard[i]!.id}`);
+    assert.ok(standard[i]!.dailyCost > standard[i - 1]!.dailyCost && standard[i]!.setupFee > standard[i - 1]!.setupFee);
+  }
+  // Tarifenin hızını taşıyan bir ağ cihazı vardır; açıklaması hangi cihazın gerektiğini söyler.
+  for (const plan of ISP_PLANS.filter((p) => p.mbps > 10_000)) {
+    assert.ok(NET_DEVICES.some((id) => netDef(id).mbps >= plan.mbps), plan.id);
+    assert.match(plan.note, /anahtar/, `${plan.id}: açıklama gereken anahtarı söyler`);
+  }
+  assert.equal(new Set(ISP_PLANS.map((p) => p.name.fict)).size, ISP_PLANS.length, 'tarife adları benzersiz');
+});
+
+test('hız yazımı: 1.000 Mbps altı Mbps, üstü Gbps', () => {
+  assert.equal(speed(500), '500 Mbps');
+  assert.equal(speed(1000), '1 Gbps');
+  assert.equal(speed(2500), '2,5 Gbps');
+  assert.equal(speed(10_000), '10 Gbps');
+  assert.equal(speed(100_000), '100 Gbps');
+  assert.equal(speed(0), '0 Mbps');
 });

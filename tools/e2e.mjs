@@ -119,8 +119,8 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('n');
   await page.waitForSelector('[data-plan="isp_s"]');
-  const isp = await G(page, () => ({ providers: Array.from(document.querySelectorAll('[data-provider]')).map((e) => e.getAttribute('data-provider')).join(), plans: document.querySelectorAll('[data-plan]').length, free: /kurulum ücretsiz/.test(document.querySelector('[data-plan="isp_bt200"]')?.textContent ?? ''), shield: /saldırı trafiğini hatta süzer/.test(document.querySelector('[data-plan="isp_kn500"]')?.textContent ?? '') }));
-  check('Ağ penceresinde dört internet sağlayıcısı ve on dört tarife listelenir (kurulumsuz ve saldırı korumalı seçenekler dahil)', isp.providers === 'marmara,anadolu,bogaz,kalkan' && isp.plans === 14 && isp.free && isp.shield, JSON.stringify(isp));
+  const isp = await G(page, () => ({ providers: Array.from(document.querySelectorAll('[data-provider]')).map((e) => e.getAttribute('data-provider')).join(), plans: document.querySelectorAll('[data-plan]').length, top: /Omurga 100 Gbps/.test(document.querySelector('[data-plan="isp_an100"]')?.textContent ?? ''), free: /kurulum ücretsiz/.test(document.querySelector('[data-plan="isp_bt200"]')?.textContent ?? ''), shield: /saldırı trafiğini hatta süzer/.test(document.querySelector('[data-plan="isp_kn500"]')?.textContent ?? '') }));
+  check('Ağ penceresinde dört internet sağlayıcısı ve yirmi bir tarife listelenir (kurulumsuz, saldırı korumalı ve 100 Gbps seçenekler dahil)', isp.providers === 'marmara,anadolu,bogaz,kalkan' && isp.plans === 21 && isp.free && isp.shield && isp.top, JSON.stringify(isp));
   await shot(page, 'v3-03-saglayicilar');
   await page.click('[data-plan="isp_s"] button');
   s = await st(page);
@@ -898,7 +898,7 @@ try {
   await page.click('.detail [data-open="builder"]');
   await page.waitForSelector('.builder');
   const mcBoards = await G(page, () => Array.from(document.querySelectorAll('#f-Anakart option')).map((o) => `${o.value}:${/(\d) işlemci yuvası/.exec(o.textContent)?.[1]}`).join(' '));
-  check('Dokuz anakart: dördü tek, dördü çift, biri dört işlemci yuvalı; yuva sayısı adında yazar', mcBoards === 'b_am4:1 b_am5:1 b_in4:1 b_in5:1 b_am4d:2 b_am5d:2 b_in4d:2 b_in5d:2 b_in5q:4', mcBoards);
+  check('On yedi anakart: tek, çift ve dört işlemci yuvalı; yuva sayısı adında yazar', mcBoards === 'b_am4:1 b_am5:1 b_in4:1 b_in5:1 b_am4d:2 b_am5d:2 b_in4d:2 b_in5d:2 b_in5q:4 b_am4g:1 b_in4g:1 b_am5g:1 b_in5g:1 b_am5dg:2 b_in5dg:2 b_am5x:2 b_in5x:2', mcBoards);
   const mcPlus = '[data-cpu-sockets] .count button[aria-label="Adet artır"]';
   check('Tek yuvalı anakartta işlemci sayısı artırılamaz; nedeni yazar', (await G(page, (sel) => document.querySelector(sel).disabled, mcPlus)) && /tek işlemci yuvası/.test(await txt(page, '[data-cpu-hint]')), await txt(page, '[data-cpu-hint]'));
   await page.selectOption('#f-Kasa', 'c2u');
@@ -946,6 +946,106 @@ try {
   s = await st(page);
   const mcBuilt = await G(page, () => { const sv = window.__servercore.store.getSnapshot().state.objects.flatMap((o) => o.servers).at(-1); return { cpu: sv.spec.cpu, count: sv.spec.build.cpuCount, price: sv.spec.price }; });
   check('Çift işlemcili sunucu rafa takılır: 48 çekirdek, ücreti kasadan düşer', s.servers === 1 && mcBuilt.cpu === 48 && mcBuilt.count === 2 && mcBefore.money - s.money === mcBuilt.price && !(await has(page, '.builder')), JSON.stringify({ mcBuilt, mcCost, paid: mcBefore.money - s.money }));
+  await page.context().close();
+
+  // ============================================================ J5) Ağ cihazları: modemden 100 Gbps omurga anahtarına
+  page = await newPage(1440, 900);
+  await patch(page, (st) => { st.money = 900000; st.settings.disasters = false; st.power.nextOutage = 99999999; });
+  const netBuy = await G(page, () => Array.from(document.querySelectorAll('[data-buy]')).filter((b) => /raf girişi/.test(b.textContent)).map((b) => `${b.getAttribute('data-buy')}=${/(\d+) raf girişi · ([\d,]+ [MG]bps)/.exec(b.textContent)?.slice(1).join('@')}`).join(' '));
+  check('Satın al panelinde yedi ağ cihazı: modemden 100 Gbps omurga anahtarına', netBuy === 'modem=4@300 Mbps sw_s=8@1 Gbps sw_m=16@2,5 Gbps sw_l=24@10 Gbps sw_xl=32@25 Gbps sw_40=48@40 Gbps sw_100=64@100 Gbps', netBuy);
+  check('Modem ve kurumsal güvenlik duvarı listede adıyla görünür', /Fiber Modem/.test(await txt(page, '[data-buy="modem"]')) && /Kurumsal Güvenlik Duvarı/.test(await txt(page, '[data-buy="firewall_l"]')) && /20 Gbps saldırı trafiğini süzer/.test(await txt(page, '[data-buy="firewall_l"]')), await txt(page, '[data-buy="firewall_l"]'));
+  for (let i = 0; i < 5; i++) await place(page, 'rack_s', 2 + i, 4);
+  await page.keyboard.press('Escape');
+  await place(page, 'modem', 1, 8);
+  await page.keyboard.press('Escape');
+  s = await st(page);
+  check('Modem dört rafı bağlar; beşinci raf bağlantısız kalır', s.objects === 6 && s.unconnected === 1, JSON.stringify({ objects: s.objects, unconnected: s.unconnected }));
+  await clickCell(page, 1, 8);
+  const modemPanel = await txt(page, '.detail');
+  check('Modemin ayrıntı paneli: 4 / 4 giriş, 300 Mbps; çalışmayan aç-kapat düğmesi yok', /Fiber Modem/.test(modemPanel) && /4 \/ 4/.test(modemPanel) && /300 Mbps/.test(modemPanel) && !/Kapat/.test(modemPanel), modemPanel.slice(0, 220));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await page.waitForSelector('[data-plan="isp_an100"]');
+  await page.click('[data-plan="isp_an100"] button');
+  s = await st(page);
+  check('100 Gbps tarife alınır ama modem hızı 300 Mbps ile sınırlar', s.plan === 'isp_an100' && s.net === 300, JSON.stringify({ plan: s.plan, net: s.net }));
+  await closeModal(page);
+  await place(page, 'sw_100', 8, 8);
+  await page.keyboard.press('Escape');
+  s = await st(page);
+  check('100 Gbps omurga anahtarı kalan rafı bağlar; sunulan hız modem ile omurganın toplamı kadar olur', s.unconnected === 0 && s.net === 100000, JSON.stringify({ unconnected: s.unconnected, net: s.net }));
+  for (const [type, x] of [['sw_s', 1], ['sw_m', 2], ['sw_l', 3], ['sw_xl', 4], ['sw_40', 5], ['firewall', 6], ['firewall_l', 7]]) { await place(page, type, x, 10); await page.keyboard.press('Escape'); }
+  s = await st(page);
+  const netModels = await G(page, () => window.__servercore.scene().debug().parts);
+  check('Yedi ağ cihazı ve iki güvenlik duvarı sunucu odasına yerleşir ve çizilir', s.objects === 14 && netModels > 60, JSON.stringify({ objects: s.objects, netModels }));
+  await page.keyboard.press('n');
+  await page.waitForSelector('[data-plan="isp_an100"]');
+  const netWin = await G(page, () => { const m = document.querySelector('.modal'); const r = m.getBoundingClientRect(); return { text: m.textContent.slice(0, 400), fits: r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1, rows: m.querySelectorAll('.plain .line').length }; });
+  check('Ağ penceresi yedi ağ cihazını ve 100 Gbps hattı gösterir; pencere ekrana sığar', netWin.rows === 7 && netWin.fits && /100\.000 Mbps/.test(netWin.text) && /Ağ cihazları/.test(netWin.text), JSON.stringify(netWin));
+  await shot(page, 'v43-02-ag-penceresi');
+  await closeModal(page);
+  await G(page, () => window.__servercore.scene().setQuality('high'));
+  await page.waitForTimeout(500);
+  await shot(page, 'v43-03-ag-cihazlari');
+  await page.context().close();
+
+  // ============================================================ J6) Gerçek ekran kartları, GPU anakartları ve büyük GPU kasaları
+  page = await newPage(1440, 900);
+  await patch(page, (st) => { st.money = 2000000; st.settings.disasters = false; st.power.nextOutage = 99999999; });
+  await place(page, 'rack_l', 3, 3);
+  await page.click('.detail [data-open="builder"]');
+  await page.waitForSelector('.builder');
+  const gSel = '[id^="f-Ekran"]';
+  const gCat = await G(page, (sel) => ({
+    gpus: Array.from(document.querySelectorAll(`${sel} option`)).filter((o) => o.value).map((o) => o.textContent),
+    boards: Array.from(document.querySelectorAll('#f-Anakart option')).map((o) => Number(/(\d+) ekran kartı yuvası/.exec(o.textContent)?.[1] ?? 0)),
+    cases: Array.from(document.querySelectorAll('#f-Kasa option')).map((o) => Number(/(\d+) ekran kartı yeri/.exec(o.textContent)?.[1] ?? -1)).join(),
+  }), gSel);
+  check('En az 15 gerçek ekran kartı: NVIDIA, AMD ve Intel; RTX PRO 6000 Blackwell Server Edition listede',
+    gCat.gpus.length >= 15 && gCat.gpus.every((t) => /^(NVIDIA|AMD|Intel) .* · \d+ GB — \d+ GPU birimi, \d+ W · ₺/.test(t)) && gCat.gpus.some((t) => /RTX PRO 6000 Blackwell Server Edition · 96 GB/.test(t)) &&
+    gCat.gpus.some((t) => /^AMD /.test(t)) && gCat.gpus.some((t) => /^Intel /.test(t)) && gCat.gpus.some((t) => /GeForce RTX 5090/.test(t)), `${gCat.gpus.length} kart: ${gCat.gpus.slice(0, 2).join(' | ')}`);
+  check('En az 15 anakart; ekran kartı yuvası 4, 6, 8 ve 10 olan modeller; 8 ve 10 kartlık kasalar', gCat.boards.length >= 15 && [4, 6, 8, 10].every((n) => gCat.boards.includes(n)) && gCat.cases === '0,2,4,8,10', JSON.stringify({ boards: gCat.boards.join(), cases: gCat.cases }));
+  const gPlus = '[data-gpu-capacity] .count button[aria-label="Adet artır"]';
+  const gRead = () => G(page, (plus) => ({
+    gpu: window.__assembly.info().gpu, cap: document.querySelector('[data-gpu-capacity]').getAttribute('data-gpu-capacity'), hint: document.querySelector('[data-gpu-hint]').textContent,
+    ok: document.querySelector('[data-build-ok]').getAttribute('data-build-ok'), units: Array.from(document.querySelectorAll('.builder .row')).find((r) => /^GPU/.test(r.textContent))?.textContent,
+    issues: document.querySelector('.issues')?.textContent ?? '', maxed: document.querySelector(plus).disabled,
+  }), gPlus);
+  await page.selectOption('#f-Kasa', 'c4g');
+  await page.selectOption('#f-Anakart', 'b_am5dg');
+  await page.selectOption('#f-İşlemci', 'cpu_am32');
+  await page.selectOption('#f-Bellek', 'ram5_64');
+  await page.selectOption(gSel, 'gpu_l40s');
+  for (let i = 0; i < 7; i++) await page.click(gPlus);
+  if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
+  await page.waitForTimeout(300);
+  let gInfo = await gRead();
+  check('Sekiz ekran kartı: GPU anakartı ve 8 kartlık kasayla sorunsuz; 3D kasada sekiz kart', gInfo.gpu.join() === '8,8' && gInfo.cap === '8' && gInfo.ok === '1' && /112 birim/.test(gInfo.units) && /En çok 8 ekran kartı/.test(gInfo.hint), JSON.stringify(gInfo));
+  await assemble(page);
+  await page.waitForTimeout(900);
+  await page.locator('.builder canvas').scrollIntoViewIfNeeded();
+  await shot(page, 'v43-04-sekiz-ekran-karti');
+  await page.selectOption('#f-Anakart', 'b_am5d');
+  await page.waitForTimeout(300);
+  gInfo = await gRead();
+  check('Sıradan anakart büyük kasada dört kartla sınırlıdır; nedeni ve çözümü yazar', gInfo.gpu[1] === 4 && gInfo.ok === '0' && /Anakartta 4 ekran kartı yuvası var; 8 tane sığmaz/.test(gInfo.issues) && /GPU anakartı seç/.test(gInfo.hint), JSON.stringify(gInfo));
+  await page.selectOption('#f-Kasa', 'c5g');
+  await page.selectOption('#f-Anakart', 'b_am5x');
+  await page.selectOption(gSel, 'gpu_l');
+  for (let i = 0; i < 2; i++) await page.click(gPlus);
+  if (await has(page, '[data-action="fix-psu"]')) await page.click('[data-action="fix-psu"]');
+  await page.waitForTimeout(300);
+  gInfo = await gRead();
+  check('On RTX PRO 6000: 10 yuvalı anakart ve 5U kasayla 240 GPU birimi; yeten güç kaynağı önerilir, on birincisi eklenemez', gInfo.gpu.join() === '10,10' && gInfo.ok === '1' && /240 birim/.test(gInfo.units) && gInfo.maxed && gInfo.hint === 'En çok 10 ekran kartı takılır.', JSON.stringify(gInfo));
+  await assemble(page);
+  await page.waitForTimeout(900);
+  await shot(page, 'v43-05-on-ekran-karti');
+  const gBefore = await st(page);
+  await page.click('[data-action="install-build"]');
+  await page.waitForTimeout(300);
+  s = await st(page);
+  const gBuilt = await G(page, () => { const sv = window.__servercore.store.getSnapshot().state.objects.flatMap((o) => o.servers).at(-1); return sv ? { gpu: sv.spec.gpu, slots: sv.spec.slots, count: sv.spec.build.gpuCount, price: sv.spec.price, card: sv.spec.build.gpu } : null; });
+  check('On ekran kartlı sunucu tam boy rafa takılır: 240 GPU birimi, 5 yuva; ücreti kasadan düşer', s.servers === 1 && gBuilt?.gpu === 240 && gBuilt.slots === 5 && gBuilt.count === 10 && gBuilt.card === 'gpu_l' && gBefore.money - s.money === gBuilt.price && !(await has(page, '.builder')), JSON.stringify({ gBuilt, paid: gBefore.money - s.money }));
   await page.context().close();
 
   // ============================================================ K) Çözünürlükler

@@ -6,7 +6,7 @@ import {
   findBoard, findChassis, findPsu, type BuildParts,
 } from '../sim/catalog';
 import {
-  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, mountLabel, requiredCables, suggestPsu,
+  assemblyIssues, buildCpuCount, CABLE_IDS, CABLE_LABEL, clickCpuSocket, defaultBuild, emptyAssembly, evaluateBuild, fullAssembly, gpuCapacity, gpuHint, mountLabel, requiredCables, suggestPsu,
   syncAssembly, toggleCable, toggleMount, withBoard, withCpuCount, type Assembly, type CableId, type MountId,
 } from '../sim/build';
 import { OBJECTS } from '../sim/config';
@@ -197,6 +197,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
   const chassis = findChassis(build.chassis);
   const board = findBoard(build.board);
   const cpuCount = buildCpuCount(build);
+  const gpuMax = gpuCapacity(build);
   const rack = rackId !== null ? state.objects.find((o) => o.id === rackId) : undefined;
   const missing = assemblyIssues(build, assembly);
   const cables = requiredCables(build);
@@ -231,8 +232,8 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             <label htmlFor="b-name">Ad</label>
             <input id="b-name" value={name} maxLength={28} onChange={(e) => setName(e.target.value)} />
           </div>
-          <Field label="Kasa" value={build.chassis} options={CHASSIS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${c.slots} yuva, ${c.driveBays} disk, ${c.gpuBays} GPU yeri · ${money(c.price)}` }))} onChange={(v) => v && set({ chassis: v })} issue={issue('chassis')} />
-          <Field label="Anakart" value={build.board} options={BOARDS.map((b) => ({ id: b.id, label: `${nm(b.name)} — ${b.cpuSockets} işlemci yuvası, ${b.ramType}, ${b.ramSlots} bellek yuvası · ${money(b.price)}` }))} onChange={(v) => v && setBuild((b: BuildParts) => withBoard(b, v))} issue={issue('board')} />
+          <Field label="Kasa" value={build.chassis} options={CHASSIS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${c.slots} yuva, ${c.driveBays} disk, ${c.gpuBays} ekran kartı yeri · ${money(c.price)}` }))} onChange={(v) => v && set({ chassis: v })} issue={issue('chassis')} />
+          <Field label="Anakart" value={build.board} options={BOARDS.map((b) => ({ id: b.id, label: `${nm(b.name)} — ${b.cpuSockets} işlemci yuvası, ${b.ramType}, ${b.ramSlots} bellek yuvası, ${b.gpuSlots} ekran kartı yuvası · ${money(b.price)}` }))} onChange={(v) => v && setBuild((b: BuildParts) => withBoard(b, v))} issue={issue('board')} />
           <div className="field-pair" data-cpu-sockets={board?.cpuSockets ?? 1}>
             <Field label="İşlemci" value={build.cpu} options={CPUS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ${Math.round(c.powerKw * 1000)} W, ${nm(SOCKET_LABEL[c.socket])} · ${money(c.price)}` }))} onChange={(v) => v && set({ cpu: v })} issue={issue('cpu')} />
             <Count label="Adet" value={cpuCount} max={board?.cpuSockets ?? 1} onChange={(v) => setBuild((b: BuildParts) => withCpuCount(b, v))} />
@@ -248,10 +249,11 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
             <Field label="Depolama" value={build.drive} options={DRIVES.map((d) => ({ id: d.id, label: `${nm(d.name)} — ${d.tb} TB ${d.kind === 'hdd' ? 'mekanik' : 'SSD'} · ${money(d.price)}` }))} onChange={(v) => v && set({ drive: v })} issue={issue('drive')} />
             <Count label="Adet" value={build.driveCount} max={24} onChange={(v) => set({ driveCount: Math.max(1, v) })} />
           </div>
-          <div className="field-pair">
-            <Field label="Ekran kartı (isteğe bağlı)" allowNone value={build.gpu} options={GPUS.map((g) => ({ id: g.id, label: `${nm(g.name)} — ${g.units} GPU birimi, ${num(g.powerKw, 2)} kW · ${money(g.price)}` }))} onChange={(v) => set({ gpu: v, gpuCount: v ? Math.max(1, build.gpuCount) : 0 })} issue={issue('gpu')} />
-            <Count label="Adet" value={build.gpuCount} max={8} onChange={(v) => set({ gpuCount: v, gpu: v === 0 ? null : build.gpu ?? GPUS[0]!.id })} />
+          <div className="field-pair" data-gpu-capacity={gpuMax}>
+            <Field label="Ekran kartı (isteğe bağlı)" allowNone value={build.gpu} options={GPUS.map((g) => ({ id: g.id, label: `${nm(g.name)} — ${g.units} GPU birimi, ${Math.round(g.powerKw * 1000)} W · ${money(g.price)}` }))} onChange={(v) => set({ gpu: v, gpuCount: v ? Math.max(1, build.gpuCount) : 0 })} issue={issue('gpu')} />
+            <Count label="Adet" value={build.gpuCount} max={Math.max(10, gpuMax)} onChange={(v) => set({ gpuCount: v, gpu: v === 0 ? null : build.gpu ?? GPUS[0]!.id })} />
           </div>
+          <p className="plan-meta" data-gpu-hint>{gpuHint(build)}</p>
           <Field label="Güç kaynağı" value={build.psu} options={PSUS.map((p) => ({ id: p.id, label: `${nm(p.name)} — ${num(p.capacityKw, 2)} kW${p.redundant ? ', yedekli' : ''} · ${money(p.price)}` }))} onChange={(v) => v && set({ psu: v })} issue={issue('psu')} />
           <Field label="Ek soğutma (isteğe bağlı)" allowNone value={build.cooling} options={COOLINGS.map((c) => ({ id: c.id, label: `${nm(c.name)} — ısıyı %${Math.round((1 - c.heatFactor) * 100)} azaltır · ${money(c.price)}` }))} onChange={(v) => set({ cooling: v })} />
         </div>
@@ -289,7 +291,7 @@ export function BuilderModal({ state, rackId, actions, onClose, initial = null }
               <span className="cv-cpu">{cpuCount > 1 ? `${cpuCount}×` : ''}{CPUS.find((c) => c.id === build.cpu)?.cores ?? 0}ç</span>
               <span className="cv-ram">{Array.from({ length: board?.ramSlots ?? 0 }, (_, i) => <i key={i} className={i < build.ramCount ? 'on' : ''} />)}</span>
             </div>
-            <div className="cv-row cv-gpus">{Array.from({ length: chassis?.gpuBays ?? 0 }, (_, i) => <i key={i} className={i < build.gpuCount ? 'on' : ''} />)}</div>
+            <div className="cv-row cv-gpus">{Array.from({ length: gpuMax }, (_, i) => <i key={i} className={i < build.gpuCount ? 'on' : ''} />)}</div>
             <div className="cv-row cv-psu"><b className={PSUS.find((p) => p.id === build.psu)?.redundant ? 'dual' : ''} /></div>
           </div>
               <p className="note">3D görünüm bu cihazda açılamadı; parçaları soldaki alanlardan seç.</p>

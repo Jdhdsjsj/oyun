@@ -4,12 +4,12 @@
  *   1) İşlemci ile anakart aynı platformda olmalı; işlemci sayısı anakartın yuva sayısını aşmamalı;
  *      dört işlemcili anakart ince (1U) kasaya sığmaz.
  *   2) Bellek türü anakartın desteklediği türde olmalı; modül sayısı yuva sayısını aşmamalı.
- *   3) Disk ve hızlandırıcı sayısı kasanın yuvalarına sığmalı.
+ *   3) Disk sayısı kasanın yuvalarına sığmalı; ekran kartı sayısı hem kasanın yerine hem anakartın yuvalarına sığmalı.
  *   4) Güç kaynağı, toplam yükün %10 fazlasını karşılamalı.
  * Montaj: anakart, işlemci ve güç kaynağı kasaya elle takılır, kablolar tek tek bağlanır (aşağıda).
  */
 import {
-  findBoard, findChassis, findCooling, findCpu, findDrive, findGpu, findPsu, findRam, partName, PLATFORM_POWER_KW, PSUS,
+  BOARDS, findBoard, findChassis, findCooling, findCpu, findDrive, findGpu, findPsu, findRam, partName, PLATFORM_POWER_KW, PSUS,
   SOCKET_LABEL, type BuildParts, type PsuPart, type TemplateDef,
 } from './catalog';
 import { safe } from './num';
@@ -35,6 +35,27 @@ export const PSU_HEADROOM = 1.1;
 export function buildCpuCount(build: Pick<BuildParts, 'cpuCount'>): number {
   const n = Math.floor(safe(build.cpuCount, 1));
   return n >= 1 ? Math.min(8, n) : 1;
+}
+
+/** Bu kasa ve anakartla takılabilen en çok ekran kartı: kasanın yeri ile anakartın yuvalarının küçüğü. */
+export function gpuCapacity(build: Pick<BuildParts, 'chassis' | 'board'>): number {
+  const chassis = findChassis(build.chassis);
+  const board = findBoard(build.board);
+  if (!chassis || !board) return 0;
+  return Math.max(0, Math.min(chassis.gpuBays, board.gpuSlots));
+}
+
+/** Yapılandırıcıda ekran kartı alanının altında gösterilen ipucu: en çok kaç kart takılır, daha çoğu için ne gerekir. */
+export function gpuHint(build: Pick<BuildParts, 'chassis' | 'board'>): string {
+  const chassis = findChassis(build.chassis);
+  const board = findBoard(build.board);
+  if (!chassis || !board) return '';
+  if (chassis.gpuBays === 0) return 'Bu kasa ekran kartı almaz: 2U ya da daha büyük bir kasa seç.';
+  const most = gpuCapacity(build);
+  if (board.gpuSlots < chassis.gpuBays) return `En çok ${most} ekran kartı: kasa ${chassis.gpuBays} kart alır ama anakartta ${board.gpuSlots} yuva var. Daha çoğu için GPU anakartı seç.`;
+  if (chassis.gpuBays < board.gpuSlots) return `En çok ${most} ekran kartı: anakartta ${board.gpuSlots} yuva var ama kasa ${chassis.gpuBays} kart alır. Daha çoğu için büyük GPU kasası seç.`;
+  const top = Math.max(...BOARDS.map((b) => b.gpuSlots));
+  return most < top ? `En çok ${most} ekran kartı takılır. Daha çoğu için daha çok yuvalı bir GPU anakartı ve daha büyük bir GPU kasası seç.` : `En çok ${most} ekran kartı takılır.`;
 }
 
 /** Tek işlemcili kurulumda `cpuCount` alanı yazılmaz: eski kurulumlarla aynı biçimde kalır. */
@@ -104,13 +125,16 @@ export function evaluateBuild(build: BuildParts, name: string, realNames = false
   if (chassis && driveCount > chassis.driveBays) {
     issues.push({ part: 'drive', text: `Kasada ${chassis.driveBays} disk yuvası var; ${driveCount} disk sığmaz.` });
   }
+  // Ekran kartı sayısı: önce kasanın yeri, sonra anakartın yuvaları (tek açıklama; önce kasa).
   if (chassis && gpuCount > chassis.gpuBays) {
     issues.push({
       part: 'gpu',
       text: chassis.gpuBays === 0
-        ? 'Bu kasa hızlandırıcı almaz. 2U ya da 4U kasa seç.'
-        : `Kasada ${chassis.gpuBays} hızlandırıcı yuvası var; ${gpuCount} tane sığmaz.`,
+        ? 'Bu kasa ekran kartı almaz. 2U ya da daha büyük bir kasa seç.'
+        : `Kasada ${chassis.gpuBays} ekran kartı yeri var; ${gpuCount} tane sığmaz.`,
     });
+  } else if (board && gpuCount > board.gpuSlots) {
+    issues.push({ part: 'gpu', text: `Anakartta ${board.gpuSlots} ekran kartı yuvası var; ${gpuCount} tane sığmaz. Daha çok yuvalı bir GPU anakartı seç.` });
   }
 
   const loadKw =

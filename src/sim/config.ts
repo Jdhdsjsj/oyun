@@ -65,13 +65,35 @@ export const OBJECTS = {
     kind: 'decor', name: 'Kablo Kanalı', desc: 'Dekoratif zemin kablo kanalı. Oynanışı etkilemez.',
     price: 150, w: 1, d: 1, height: 0.16, maintenance: 0,
   },
+  // ---- Ağ cihazları (hepsi 'switch' türündedir): modemden omurga anahtarına. Büyüdükçe Mbps başına ucuzlar,
+  //      raf girişi başına pahalanır. Sunulan hız, internet tarifesi ile kullanılan cihazların toplam hızının küçüğüdür.
+  modem: {
+    kind: 'switch', name: 'Fiber Modem 300 Mbps', desc: '4 rafı ağa bağlar. En ucuz başlangıç; hızı 300 Mbps ile sınırlıdır.',
+    price: 450, w: 1, d: 1, height: 0.7, maintenance: 4, ports: 4, mbps: 300, powerKw: 0.03,
+  },
   sw_s: {
     kind: 'switch', name: 'Ağ Anahtarı 1 Gbps', desc: '8 rafı ağa bağlar. Raflar en yakın boş anahtara kendiliğinden bağlanır.',
     price: 1200, w: 1, d: 1, height: 1.0, maintenance: 10, ports: 8, mbps: 1000, powerKw: 0.15,
   },
+  sw_m: {
+    kind: 'switch', name: 'Ağ Anahtarı 2,5 Gbps', desc: '16 rafı ağa bağlar; orta boy salon için.',
+    price: 2700, w: 1, d: 1, height: 1.3, maintenance: 19, ports: 16, mbps: 2500, powerKw: 0.25,
+  },
   sw_l: {
     kind: 'switch', name: 'Çekirdek Anahtar 10 Gbps', desc: '24 rafı ağa bağlar; büyük tesisler için.',
     price: 4800, w: 1, d: 1, height: 1.6, maintenance: 30, ports: 24, mbps: 10000, powerKw: 0.4,
+  },
+  sw_xl: {
+    kind: 'switch', name: 'Çekirdek Anahtar 25 Gbps', desc: '32 rafı ağa bağlar; 25 Gbps hatlar için.',
+    price: 9800, w: 1, d: 1, height: 1.8, maintenance: 58, ports: 32, mbps: 25000, powerKw: 0.7,
+  },
+  sw_40: {
+    kind: 'switch', name: 'Omurga Anahtarı 40 Gbps', desc: '48 rafı ağa bağlar; çok salonlu tesisler için.',
+    price: 15500, w: 1, d: 1, height: 1.9, maintenance: 90, ports: 48, mbps: 40000, powerKw: 1.1,
+  },
+  sw_100: {
+    kind: 'switch', name: 'Omurga Anahtarı 100 Gbps', desc: '64 rafı ağa bağlar; en hızlı cihaz, 100 Gbps hatlar için.',
+    price: 29000, w: 1, d: 1, height: 2.0, maintenance: 160, ports: 64, mbps: 100000, powerKw: 1.8,
   },
   ups: {
     kind: 'ups', name: 'UPS', desc: 'Kesintide 12 kW yükü 45 dakika taşır; jeneratör devreye girene kadar köprü olur.',
@@ -100,6 +122,10 @@ export const OBJECTS = {
   firewall: {
     kind: 'firewall', name: 'Güvenlik Duvarı', desc: 'DDoS saldırılarını süzer: 2 Gbps saldırı trafiğini emer. Sunucu odasına kurulur.',
     price: 2600, w: 1, d: 1, height: 1.0, maintenance: 22, powerKw: 0.2, scrubMbps: 2000,
+  },
+  firewall_l: {
+    kind: 'firewall', name: 'Kurumsal Güvenlik Duvarı', desc: 'Büyük hatlar için: 20 Gbps saldırı trafiğini emer. Sunucu odasına kurulur.',
+    price: 17500, w: 1, d: 1, height: 1.8, maintenance: 130, powerKw: 1.2, scrubMbps: 20000,
   },
 } as const satisfies Record<string, ObjectDef>;
 

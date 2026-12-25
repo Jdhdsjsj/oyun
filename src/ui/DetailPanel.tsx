@@ -3,7 +3,7 @@ import { CONFIG, OBJECTS, type ObjectDef, roomAt } from '../sim/config';
 import { freeSlots, objectResaleValue, repairCost, serverResaleValue } from '../sim/actions';
 import { healthPerformance, RESOURCE_KEYS, RESOURCE_LABEL, RESOURCE_UNIT } from '../sim/capacity';
 import { objectLabel, type Snapshot } from '../sim/engine';
-import { kw, money, num, percent, temp } from '../sim/format';
+import { kw, money, num, percent, speed, temp } from '../sim/format';
 import { powerCapacityKw } from '../sim/power';
 import { TEMP_BAND_LABEL, type TempBand } from '../sim/thermal';
 import { ACHIEVEMENTS, CAREER_STAGES, currentStage, requirementItems } from '../sim/progress';
@@ -265,18 +265,16 @@ function SwitchDetail({ snap, obj, actions }: { snap: Snapshot; obj: PlacedObjec
   return (
     <>
       <dl className="rows">
-        <Row label="Durum" tone={obj.enabled ? 'good' : 'neutral'}>{obj.enabled ? 'Açık' : 'Kapalı'}</Row>
         <Row label="Bağlı raf">{use?.used ?? 0} / {def.ports}</Row>
-        <Row label="Hız">{num(def.mbps ?? 0)} Mbps</Row>
-        <Row label="Elektrik tüketimi">{kw(obj.enabled ? (def.powerKw ?? 0) : 0)}</Row>
+        <Row label="Hız">{speed(def.mbps ?? 0)}</Row>
+        <Row label="Elektrik tüketimi">{kw(def.powerKw ?? 0)}</Row>
         <Row label="Günlük bakım">{money(def.maintenance)}</Row>
       </dl>
       <Meter value={(use?.used ?? 0) / Math.max(1, def.ports ?? 1)} label="Giriş kullanımı" text={`${use?.used ?? 0} / ${def.ports} giriş dolu`} />
       <div className="detail-actions">
-        <button type="button" className="btn" onClick={() => actions.toggleObject(obj.id)}><IconPower /> {obj.enabled ? 'Kapat' : 'Aç'}</button>
         <button type="button" className="btn" onClick={() => actions.open('network')}>Ağ penceresini aç</button>
       </div>
-      <p className="note">Raflar en yakın boş girişe kendiliğinden bağlanır. Bu anahtarı kaldırırsan ona bağlı raflar başka anahtara geçer; yer yoksa bağlantısız kalır.</p>
+      <p className="note">Raflar en yakın boş girişe kendiliğinden bağlanır. Bu cihazı kaldırırsan ona bağlı raflar başka bir ağ cihazına geçer; yer yoksa bağlantısız kalır. Sunulan hız, internet tarifesi ile ağ cihazlarının toplam hızının küçüğüdür.</p>
     </>
   );
 }

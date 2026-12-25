@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OBJECT_IDS, OBJECTS } from '../src/sim/config';
-import { objectParts } from '../src/three/parts';
+import { objectParts, statusLeds } from '../src/three/parts';
 
 /** Ayrıntılı modelde her nesne türünün en az kaç parçası olmalı. */
 const MIN_DETAILED: Record<string, number> = {
   rack_s: 18, rack_l: 18, cool_s: 15, cool_l: 16, pdu_s: 15, pdu_l: 18, sw_s: 12, sw_l: 15, ups: 13, gen: 16, desk: 16,
   fire_sup: 13, camera: 8, pump: 9, firewall: 10, cable: 9,
+  modem: 14, sw_m: 17, sw_xl: 24, sw_40: 26, sw_100: 36, firewall_l: 16,
 };
 
 test('modeller: her nesnenin ayrıntılı modeli yalın modelinden zengindir; yalın model ayrıntılı modelin başıdır', () => {
@@ -53,4 +54,45 @@ test('modeller: raflarda kapı kolu ve kablo girişi, masada klavye ve çekmece,
   const rack = OBJECTS.rack_l;
   assert.ok(objectParts('rack_l', true).some((p) => p.pos[1] + p.size[1] / 2 > rack.height + 0.3), 'kablo demeti tavana çıkar');
   assert.equal(objectParts('rack_l', false).some((p) => p.pos[1] + p.size[1] / 2 > rack.height + 0.3), false);
+});
+
+test('ağ cihazları: her modelin kendi görünümü var; ışık sayısı raf girişi büyüdükçe artar', () => {
+  const top = (type: (typeof OBJECT_IDS)[number], detail = true): number => Math.max(...objectParts(type, detail).map((p) => p.pos[1] + p.size[1] / 2));
+  // Kabin tipi anahtarlar: her yama paneli sırasında altı ışık; büyük cihazda daha çok sıra.
+  const rows = (['sw_s', 'sw_m', 'sw_l', 'sw_xl', 'sw_40'] as const).map((t) => statusLeds(t).length / 6);
+  assert.deepEqual(rows, [2, 3, 5, 6, 7]);
+  for (const type of ['modem', 'sw_s', 'sw_m', 'sw_l', 'sw_xl', 'sw_40', 'sw_100'] as const) {
+    const def = OBJECTS[type];
+    for (const led of statusLeds(type)) {
+      assert.ok(led.pos[1] > 0.05 && led.pos[1] < def.height, `${type}: ışık gövdenin üstünde (${led.pos[1].toFixed(2)})`);
+      assert.ok(Math.abs(led.pos[0]) < def.w / 2 && Math.abs(led.pos[2]) < def.d / 2, `${type}: ışık ayak izinde`);
+    }
+    assert.ok(top(type) > def.height + 0.3, `${type}: tavana çıkan kablo`);
+  }
+  // Modem: dört ışık, kutunun üstüne çıkan antenler (silindir), kabin değil küçük bir kutu.
+  assert.equal(statusLeds('modem').length, 4);
+  const antennas = objectParts('modem', true).filter((p) => p.geo === 'cyl' && p.mat === 'frameDark');
+  assert.equal(antennas.length, 3, 'ayrıntılı modelde üç anten');
+  assert.equal(objectParts('modem', false).filter((p) => p.geo === 'cyl' && p.mat === 'frameDark').length, 2, 'yalın modelde iki anten');
+  assert.ok(antennas.every((p) => p.pos[1] + p.size[1] / 2 > OBJECTS.modem.height), 'antenler kutunun üstüne çıkar');
+  assert.ok(objectParts('modem', false).every((p) => p.size[0] <= 0.6), 'modem dar bir ayak üstünde durur');
+  // Omurga kasası: yatay yama panelleri yerine sekiz dikey hat kartı.
+  const cards = objectParts('sw_100', false).filter((p) => p.mat === 'bezel' && p.size[1] > 1);
+  assert.equal(cards.length, 8);
+  assert.equal(objectParts('sw_40', false).filter((p) => p.mat === 'bezel' && p.size[1] > 1).length, 0);
+  assert.equal(statusLeds('sw_100').length, 12);
+  // Kurumsal güvenlik duvarı: küçüğünün üç katı ön panel.
+  const red = (type: 'firewall' | 'firewall_l'): number => objectParts(type, false).filter((p) => p.color === 0x8f2f2a).length;
+  assert.equal(red('firewall'), 1);
+  assert.equal(red('firewall_l'), 3);
+  assert.equal(statusLeds('firewall_l').length, statusLeds('firewall').length);
+});
+
+test('eski ağ anahtarlarının ve güvenlik duvarının modeli değişmedi', () => {
+  // Parça sayıları 4.2.0 ile aynıdır: eski tesislerin görünümü bozulmaz.
+  assert.deepEqual([objectParts('sw_s', false).length, objectParts('sw_s', true).length], [11, 17]);
+  assert.deepEqual([objectParts('sw_l', false).length, objectParts('sw_l', true).length], [17, 23]);
+  assert.deepEqual([objectParts('firewall', false).length, objectParts('firewall', true).length], [7, 10]);
+  assert.equal(statusLeds('sw_s').length, 12);
+  assert.equal(statusLeds('sw_l').length, 30);
 });

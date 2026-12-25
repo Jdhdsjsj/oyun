@@ -1,7 +1,7 @@
 /**
  * Ağ modeli.
  *
- * - Her raf bir ağ anahtarına bağlanmalıdır; bağlantı kendiliğinden kurulur:
+ * - Her raf bir ağ cihazına (modem ya da anahtar; hepsi 'switch' türündedir) bağlanmalıdır; bağlantı kendiliğinden kurulur:
  *   raflar (kimlik sırasıyla) boş yuvası olan en yakın anahtara bağlanır.
  * - Bağlı olmayan rafın sunucuları elektrik çeker ama müşteriye hizmet veremez.
  * - Ağ kapasitesi = internet tarifesinin hızı ile kullanılan anahtarların toplam bant genişliğinin küçüğü.
@@ -102,8 +102,8 @@ export function networkSummary(objects: readonly PlacedObject[], net: NetState):
 export function networkProblem(summary: NetSummary, hasRacks: boolean): string | null {
   if (!hasRacks) return null;
   if (summary.legacy) return null;
-  if (summary.switches.length === 0) return 'Ağ anahtarı yok: raflar ağa bağlı değil. Soldan bir ağ anahtarı yerleştir.';
-  if (summary.unconnected.length > 0) return `${summary.unconnected.length} raf ağa bağlı değil: anahtarlarda boş yuva kalmadı. Bir anahtar daha ekle.`;
+  if (summary.switches.length === 0) return 'Ağ anahtarı yok: raflar ağa bağlı değil. Soldan bir modem ya da ağ anahtarı yerleştir.';
+  if (summary.unconnected.length > 0) return `${summary.unconnected.length} raf ağa bağlı değil: ağ cihazlarında boş giriş kalmadı. Bir cihaz daha ekle ya da daha çok girişli bir anahtar koy.`;
   if (summary.planId === null) return 'İnternet tarifesi seçilmedi. Ağ panelinden bir tarife seç.';
   return null;
 }
